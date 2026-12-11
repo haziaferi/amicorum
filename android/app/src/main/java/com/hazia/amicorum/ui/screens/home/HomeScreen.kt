@@ -74,6 +74,8 @@ import com.hazia.amicorum.AppContainer
 import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.data.RefreshResult
 import com.hazia.amicorum.data.SyncSession
+import com.hazia.amicorum.data.VaultSession
+import com.hazia.amicorum.data.crypto.VaultState
 import com.hazia.amicorum.domain.plural
 import com.hazia.amicorum.ui.AddRoute
 import com.hazia.amicorum.ui.FriendRoute
@@ -122,6 +124,8 @@ class HomeDeps(
     val folderGranted: suspend () -> Boolean = { records.store.refreshGrant(); records.store.fsStatus().granted },
     val now: () -> ZonedDateTime = ZonedDateTime::now,
     val runOnboarding: Boolean = true,
+    /** The vault steps; null in tests that are not about them. */
+    val vault: VaultSession? = null,
 )
 
 /** Where home's buttons go. */
@@ -144,6 +148,7 @@ fun HomeDestination(navController: NavHostController) {
             platform = AndroidSettingsPlatform(c.appContext),
             pickFolder = c.syncFolder.pickContract(),
             adoptPick = { uri -> actions.adoptPick { c.syncFolder.takeGrant(uri) } },
+            vault = c.vault,
         )
     }
     val nav = remember(navController) {
@@ -245,6 +250,15 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
         HomeSession.onboardingRan = true
         onboarding.start(steps)
     }
+    // ── the vault steps: before anything else, since nothing is saved until the vault is open ──
+    val noVault = remember { kotlinx.coroutines.flow.MutableStateFlow<VaultState>(VaultState.NoFolder) }
+    val vaultState by (deps.vault?.state ?: noVault).collectAsStateWithLifecycle()
+    var vaultOpen by rememberSaveable { mutableStateOf(true) }
+    // A new state (a folder picked in Settings, a refresh) shows the steps again.
+    LaunchedEffect(vaultState) { if (vaultState.needsOwner()) vaultOpen = true }
+    val vaultShowing = vaultOpen && vaultState.needsOwner() && deps.vault != null
+    SecureWhile(vaultShowing)
+
     val runStep: () -> Unit = {
         when (onboarding.beginPrimary()) {
             OnboardingStep.SYNC_FOLDER -> folderLauncher.launch(null)
@@ -301,6 +315,13 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
                 Banner({ Glyph(AppIcon.FOLDER, 16.dp, it) }, "Couldn’t read your sync folder — nothing is saved until the app restarts. Tap to choose it again.", "readonly-banner") { folderLauncher.launch(null) }
             } else if (noFolder) {
                 Banner({ Glyph(AppIcon.FOLDER, 16.dp, it) }, "Nothing is saved until you choose a folder. Tap to choose one.", "folder-banner") { folderLauncher.launch(null) }
+            } else if (deps.vault != null && vaultState.needsOwner() && !vaultOpen) {
+                val text = when (vaultState) {
+                    VaultState.NeedsSetup -> "Nothing is saved until you set up encryption for this folder. Tap to continue."
+                    is VaultState.NeedsSecret -> "This folder is locked — nothing is saved until you unlock it. Tap to unlock."
+                    else -> "Amicorum can’t use this folder yet, so nothing is saved. Tap for details."
+                }
+                Banner({ Glyph(AppIcon.WARN, 16.dp, it) }, text, "vault-banner") { vaultOpen = true }
             }
             if (pending.isNotEmpty()) {
                 Banner({ Glyph(AppIcon.WARN, 16.dp, it) }, plural(pending.size, " sync conflict", " sync conflicts") + " found — tap to resolve", "conflict-banner") { conflictsOpen = true }
@@ -343,7 +364,9 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
     logFor?.let { id -> LogDateSheet(records, id, onDismiss = { logFor = null }, today = { deps.now().toLocalDate() }) }
     if (conflictsOpen) SyncConflictsSheet(deps.session, ask, onDismiss = { conflictsOpen = false })
     // Keyed: each step is a sheet of its own, not the last one's composition (and its closing state) reused.
-    onboarding.current?.let { step -> key(step) { OnboardingSheet(step, onPrimary = runStep, onDismiss = onboarding::dismiss) } }
+    deps.vault?.let { v -> VaultSteps(v, vaultState, vaultOpen, onClosed = { vaultOpen = false }, chooseFolder = { folderLauncher.launch(null) }) }
+    // The other first-run steps wait behind the vault steps.
+    if (!vaultShowing) onboarding.current?.let { step -> key(step) { OnboardingSheet(step, onPrimary = runStep, onDismiss = onboarding::dismiss) } }
     AskHost(ask)
 }
 

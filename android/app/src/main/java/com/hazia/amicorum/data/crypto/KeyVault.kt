@@ -44,6 +44,19 @@ class KeyVault(
 ) {
     class Setup(val state: VaultState.Unlocked, /** Shown once, never stored by the app. */ val recoveryKey: String?)
 
+    /**
+     * A vault made in memory and not yet written: [recoveryKey] is shown to the owner, and nothing
+     * reaches the folder or this phone's key store until [commit] gets that key back. Dropping it
+     * (a dismissed sheet, the app ended while the owner saves the key elsewhere) loses nothing.
+     */
+    class Pending internal constructor(internal val created: Vault.Created) {
+        val recoveryKey: String get() = checkNotNull(created.recoveryKey)
+        val vaultId: String get() = created.header.vaultId
+
+        /** Zeroes the data key of a setup that will not be committed. */
+        fun discard() = created.key.destroy()
+    }
+
     fun open(): VaultState {
         val text = try {
             raw.readFile(Vault.HEADER_PATH)
@@ -67,9 +80,31 @@ class KeyVault(
     fun setup(passphrase: CharArray, withRecoveryKey: Boolean = true): Setup {
         check(open() == VaultState.NeedsSetup) { "the folder already holds a vault or app data" }
         val created = Vault.create(passphrase, withRecoveryKey, newKdf())
+        return Setup(write(created), created.recoveryKey)
+    }
+
+    /** The first half of setup: Argon2id runs here, nothing is written. Same refusal as [setup]. */
+    fun prepare(passphrase: CharArray): Pending {
+        check(open() == VaultState.NeedsSetup) { "the folder already holds a vault or app data" }
+        return Pending(Vault.create(passphrase, withRecoveryKey = true, kdf = newKdf()))
+    }
+
+    /**
+     * The second half: [enteredKey] must open the pending vault through its recovery wrap, the same
+     * check a recovery unlock makes, so a saved copy with a typo is caught now rather than when it
+     * is needed. Throws [WrongSecretException] and writes nothing on a mismatch; throws
+     * IllegalStateException if the folder gained a vault or data meanwhile (another device).
+     */
+    fun commit(pending: Pending, enteredKey: String): VaultState.Unlocked {
+        Vault.unlockWithRecoveryKey(pending.created.header, enteredKey).destroy()
+        check(open() == VaultState.NeedsSetup) { "the folder already holds a vault or app data" }
+        return write(pending.created)
+    }
+
+    private fun write(created: Vault.Created): VaultState.Unlocked {
         raw.writeFile(Vault.HEADER_PATH, Vault.encode(created.header))
         deviceKeys.save(created.header.vaultId, created.key)
-        return Setup(VaultState.Unlocked(created.header, created.key), created.recoveryKey)
+        return VaultState.Unlocked(created.header, created.key)
     }
 
     /** Throws [WrongSecretException]; on success this phone keeps the key from now on. */

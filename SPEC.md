@@ -298,6 +298,7 @@ The files are overwritten in place, not added beside the old ones, and the app s
 | `amicorum_widget_data` preferences | the widget summary and theme, built from the folder; the summary is written empty with no folder |
 | `reminders` preferences | the reminder plan and the reminders already shown; with no folder, the next reschedule while notifications are on clears the plan |
 | `cacheDir/shared/` | the last file handed to the share sheet, cleared at the next share |
+| `noBackupFilesDir/amicorum-device-key.json` | this phone's copy of the vault's data key, sealed by a key in the Android Keystore that cannot leave the phone, and the id of the vault it opens; excluded from device backups |
 
 **Evidence:** `CachedStore.write()` (`CachedStore.kt:67-71`); `RECORD_DIRS` and `INDEX_FILES`, `StoragePaths.kt:21-32`; `avatarPath()` (`StoragePaths.kt:49`); the system folder picker, `pickContract()` (`SafFolder.kt:42`); the grant at `SafFolder.kt:83`; the backup name at `Backup.kt:71`; the lost copy at `Conflicts.kt:145`; the swap through `.tmp` and `.bak` at `SafFolder.kt:185-187`; the older group files at `CachedStore.kt:272`; the device state: the preference names, `DevicePrefs` (`DevicePrefs.kt:8-14`), opened at `SafFolder.kt:30-31`, `InstallTag.kt:14-15`, `PrefsOnboardingMemory` (`Onboarding.kt:123`), `widgetPrefs()` (`WidgetData.kt:149`), `ReminderScheduler.kt:162-169`, `prepareShareFile()` (`ShareIntents.kt:41-44`); the empty summary and plan, `WidgetPusher.kt:41` and `ReminderScheduler.kt:57`. `DeviceStateTest` holds the code to this table. Sections 2 and 3 hold the storage layer and conflict handling until they are migrated.
 
@@ -976,7 +977,7 @@ the user's last choice or by a rescan (`ConflictsSheet.kt:127-131`).
 outcome (`lastScan`, which home turns into the auto-resolved toast once per scan,
 `HomeScreen.kt:212-217`) and applies the touched kinds. It runs at cold start, in the background
 after the load so the first frame does not wait for its directory listings, and not at all when the
-load left the session read-only (`started`, `AppContainer.kt:53-59`); from `refreshFromDisk()`
+load left the session read-only (`started`, `AppContainer.kt:65-76`); from `refreshFromDisk()`
 (`SyncSession.kt:73`); and after a stale resolution. It deliberately does **not** run on resume: a
 folder scan plus re-reading every record is real I/O, paid for a scenario — another device having
 synced changes in while this one was backgrounded — that is often not even true.
@@ -1995,7 +1996,7 @@ window over a scrim: taps, keys and back go to it, not to the screen behind, whi
 web build's `inert` had to add by hand. `AppSheet()` does three things, each load-bearing:
 
 1. Names its pane from the live title (`paneTitle = title`, `SheetCore.kt:146`), and marks the
-   title row as a heading (`SheetTitle()`, `SheetCore.kt:195`). Several titles change at runtime
+   title row as a heading (`SheetTitle()`, `SheetCore.kt:200`). Several titles change at runtime
    (the onboarding steps), so the name follows the title it is drawn with rather than a label
    wired up separately. The group sheets mark their title as a heading but set no pane title.
 2. Says its title as it opens, and again when the title changes (`AnnounceSheet()`,
@@ -2006,7 +2007,7 @@ web build's `inert` had to add by hand. `AppSheet()` does three things, each loa
    API 36 deprecates that call in favour of pane titles. TalkBack follows the focus move only
    when the move reaches it first, so it starts on the title or on Close (about half each in
    repeated runs on the emulator). Either way it starts inside the sheet: the sheet is ordered
-   before the scrim behind it (`SheetBeforeScrim`, `SheetCore.kt:162`), and its handle is drawn
+   before the scrim behind it (`SheetBeforeScrim`, `SheetCore.kt:168`), and its handle is drawn
    as decoration (`SheetHandle()`, `SheetCore.kt:170`) rather than as Material's "Drag handle"
    stop. The title is a heading, not a control, so no sheet opens with a ring around its first
    control, which is usually the dismissive one ("Not now"). The group sheets do all of this the
@@ -2167,7 +2168,7 @@ Two gestures share Home's friend list, and they must stay compatible.
 and only on the home screen. It works through nested scrolling, so it starts only when the list
 itself is scrolled to its top, and fires at Material's default threshold. Its indicator is the
 app's own pill (`RefreshIndicator()`, `HomeScreen.kt:522-551`): a spinner and "Pull to refresh",
-"Release to refresh" or "Refreshing…". Release runs `refreshFromDisk()` (`HomeScreen.kt:278-292`);
+"Release to refresh" or "Refreshing…". Release runs `refreshFromDisk()` (`HomeScreen.kt:292-307`);
 a failed read toasts "Couldn’t read the sync folder — try again in a moment", and a read-only
 session (I6) skips it. Either way the indicator is sent back up explicitly, because a refresh
 that returns within one frame never flips the box's `isRefreshing`. Section 3 says why this is
@@ -2688,7 +2689,7 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 
 **Rule:** Wiring is manual dependency injection. One `AppContainer` per process holds the store, records, reminder scheduler, widget pusher, conflicts, backup and sync session as lazy members, reached through `AppContainer.from()` rather than a custom Application class, so receivers and widgets that run without the activity get the same objects. Its `started` is the cold-start load, run once per process, and the conflict scan follows it in the background.
 
-**Evidence:** `AppContainer` (`AppContainer.kt:23-31`); `AppContainer.from()` (`AppContainer.kt:65-68`); `started` (`AppContainer.kt:53-60`).
+**Evidence:** `AppContainer` (`AppContainer.kt:29-37`); `AppContainer.from()` (`AppContainer.kt:84-87`); `started` (`AppContainer.kt:65-76`).
 
 **Acceptance:** The manifest names no custom `Application` class, and nothing outside `AppContainer` constructs the members it holds.
 

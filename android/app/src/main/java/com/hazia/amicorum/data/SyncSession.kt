@@ -41,6 +41,8 @@ class SyncSession(
     val store: CachedStore,
     val records: Records,
     val conflicts: Conflicts,
+    /** Runs whenever the folder in use changes (a pick taken or reverted): the vault check. */
+    private val folderChanged: suspend () -> Unit = {},
 ) {
     private val _pending = MutableStateFlow<List<PendingConflict>>(emptyList())
     /** Record conflicts waiting for the user: the home banner, the Settings row, the resolution sheet. */
@@ -114,9 +116,12 @@ class SyncSession(
     suspend fun adoptPick(grant: () -> PendingGrant): PickResult {
         val pending = try { grant() } catch (e: FolderException) { return PickResult.NotChosen }
         try {
+            // A new folder is a new vault: closed until it is opened here or by a setup or unlock step.
+            folderChanged()
             records.adoptPickedFolder()
         } catch (e: Exception) {
             pending.revert()
+            try { folderChanged() } catch (e2: Exception) { if (e2 is CancellationException) throw e2; logError("vault check after revert failed", e2) }
             if (e is CancellationException) throw e
             logError("could not adopt the new sync folder", e)
             return PickResult.Failed(readOnly = store.writesBlocked)

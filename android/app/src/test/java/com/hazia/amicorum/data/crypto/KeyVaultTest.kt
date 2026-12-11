@@ -14,7 +14,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /** Stands in for the Android Keystore: a key held in memory, lost when the "phone" is replaced. */
-private class FakeDeviceWrap : DeviceWrap {
+internal class FakeDeviceWrap : DeviceWrap {
     private val key = Aead.randomBytes(32)
     override fun wrap(plain: ByteArray) = Aead.seal(key, plain, "device".toByteArray())
     override fun unwrap(blob: ByteArray) = Aead.open(key, blob, "device".toByteArray())

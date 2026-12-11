@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Amicorum setup flow, leading option (2026-12-11)</title>
+<style>
+  /* Mock-up only. 1 CSS px = 1 dp; each frame is a OnePlus 6T screen (393 x 851 dp). Keyboard height is an
+     estimate for Gboard in portrait (281 dp with the suggestion strip). */
+  :root { --bg:#f6f4f1; --surface:#fffdfa; --ink:#1f1d1a; --muted:#5f5a53; --line:#cfc8bf; --primary:#3d5a4c;
+          --on-primary:#fff; --shade:rgba(20,18,16,.32); --kbd:#e3e1dd; }
+  body { margin:0; padding:24px; background:#d9d6d1; font:14px/1.45 Roboto, "Segoe UI", sans-serif; color:var(--ink);
+         display:flex; gap:24px; align-items:flex-start; }
+  .phone { width:393px; height:851px; position:relative; overflow:hidden; background:var(--bg);
+           border-radius:18px; box-shadow:0 2px 10px rgba(0,0,0,.25); flex:none; }
+  .status { height:24px; }
+  .app { padding:16px; color:var(--muted); }
+  .app h1 { font-size:22px; font-weight:500; color:var(--ink); margin:8px 0 }
+  .shade { position:absolute; inset:0; background:var(--shade); }
+  .sheet { position:absolute; left:0; right:0; background:var(--surface); border-radius:28px 28px 0 0;
+           padding:0 24px 16px; box-sizing:border-box; display:flex; flex-direction:column; }
+  .handle { width:32px; height:4px; border-radius:2px; background:var(--line); margin:22px auto 16px; }
+  .step { font-size:12px; letter-spacing:.4px; color:var(--muted); text-transform:uppercase; margin:0 0 4px }
+  h2 { font-size:22px; font-weight:500; margin:0 0 8px; line-height:28px }
+  p { margin:0 0 12px; color:var(--muted) }
+  .field { border:1px solid var(--line); border-radius:4px; height:56px; display:flex; align-items:center;
+           padding:0 12px 0 16px; margin:0 0 12px; position:relative; font-size:16px; }
+  .field.focus { border:2px solid var(--primary); padding-left:15px }
+  .field label { position:absolute; top:-9px; left:12px; background:var(--surface); padding:0 4px; font-size:12px;
+                 color:var(--muted) }
+  .field.focus label { color:var(--primary) }
+  .field .eye { margin-left:auto; width:48px; height:48px; display:flex; align-items:center; justify-content:center;
+                color:var(--muted); font-size:18px }
+  .hint { font-size:12px; color:var(--muted); margin:-6px 0 12px 16px }
+  .row { display:flex; gap:8px; align-items:center }
+  .text-btn { height:48px; padding:0 12px; display:inline-flex; align-items:center; color:var(--primary);
+              font-weight:500; border-radius:20px }
+  .primary { height:48px; border-radius:24px; background:var(--primary); color:var(--on-primary); font-weight:500;
+             display:flex; align-items:center; justify-content:center; margin-top:auto }
+  .primary.off { background:#d6d2cc; color:#8a847c }
+  .key { font:500 20px/32px "Roboto Mono", Consolas, monospace; letter-spacing:1px; background:var(--bg);
+         border-radius:12px; padding:12px 16px; margin:4px 0 12px; display:grid; grid-template-columns:repeat(4,auto);
+         justify-content:space-between }
+  .kbd { position:absolute; left:0; right:0; bottom:0; height:281px; background:var(--kbd);
+         display:flex; align-items:center; justify-content:center; color:#8a847c; font-size:13px }
+  .note { position:absolute; top:4px; left:0; right:0; text-align:center; font-size:11px; color:#8a847c }
+  .cap { width:393px; font-size:12px; color:#3a3732; margin-top:8px }
+</style>
+</head>
+<body>
+
+<div>
+<div class="phone" id="passphrase">
+  <div class="status"></div>
+  <div class="app"><h1>Amicorum</h1>Folder: Amicorum (Syncthing)</div>
+  <div class="shade"></div>
+  <div class="sheet" style="top:150px; bottom:281px">
+    <div class="handle"></div>
+    <div class="step">Step 2 of 4</div>
+    <h2>Choose a passphrase</h2>
+    <p>It locks your notes about people in the synced folder. At least 15 characters; spaces are fine.</p>
+    <div class="field focus"><label>Passphrase</label>••••••••••••••••••<span class="eye" role="button" aria-label="Show passphrase">👁</span></div>
+    <div class="field"><label>Repeat it</label><span class="eye" role="button" aria-label="Show passphrase">👁</span></div>
+    <div class="row"><span class="text-btn" role="button">Suggest one</span></div>
+    <div class="primary off" role="button">Continue</div>
+  </div>
+  <div class="kbd">keyboard (281 dp, estimate)</div>
+</div>
+<div class="cap">Passphrase step. Leaving here writes nothing: the vault is created only after the recovery key is checked.</div>
+</div>
+
+<div>
+<div class="phone" id="key">
+  <div class="status"></div>
+  <div class="app"><h1>Amicorum</h1>Folder: Amicorum (Syncthing)</div>
+  <div class="shade"></div>
+  <div class="sheet" style="bottom:0">
+    <div class="handle"></div>
+    <div class="step">Step 3 of 4</div>
+    <h2>Your recovery key</h2>
+    <p>If you forget the passphrase, this key is the only other way in. Keep it where you keep other passwords.</p>
+    <div class="key" aria-label="Recovery key"><span>K7QM</span><span>4RZD</span><span>9W2H</span><span>XJ5N</span><span>T8VB</span><span>3FCP</span><span>6YGE</span><span>A1SR</span></div>
+    <div class="row"><span class="text-btn" role="button">Copy</span><span class="text-btn" role="button">Save as file</span></div>
+    <div class="primary" role="button" style="margin-top:12px">Continue</div>
+  </div>
+  <div class="note">FLAG_SECURE: no screenshots; Copy is marked sensitive</div>
+</div>
+<div class="cap">Recovery-key step. Swiping the sheet away loses nothing yet: setup starts again next time.</div>
+</div>
+
+<div>
+<div class="phone" id="check">
+  <div class="status"></div>
+  <div class="app"><h1>Amicorum</h1>Folder: Amicorum (Syncthing)</div>
+  <div class="shade"></div>
+  <div class="sheet" style="top:240px; bottom:281px">
+    <div class="handle"></div>
+    <div class="step">Step 4 of 4</div>
+    <h2>Check your saved key</h2>
+    <p>Enter or paste the key from where you saved it. The app has cleared it from the clipboard.</p>
+    <div class="field focus"><label>Recovery key</label>K7QM 4RZD 9W2H XJ5N T8VB 3F</div>
+    <div class="primary off" role="button">Check and finish</div>
+  </div>
+  <div class="kbd">keyboard (281 dp, estimate)</div>
+</div>
+<div class="cap">Check step. The vault is written when this key opens it.</div>
+</div>
+
+</body>
+</html>

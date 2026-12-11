@@ -25,6 +25,9 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetDefaults
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
@@ -109,6 +112,8 @@ fun AppSheet(
     modifier: Modifier = Modifier,
     scrollable: Boolean = true,
     focusTitle: Boolean = true,
+    /** FLAG_SECURE on the sheet's own window: no screenshots, blank in Recents (the vault steps). */
+    secure: Boolean = false,
     content: @Composable ColumnScope.(close: () -> Unit) -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -131,6 +136,7 @@ fun AppSheet(
         modifier = modifier.then(SheetBeforeScrim),
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = null,
+        properties = if (secure) ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn) else ModalBottomSheetDefaults.properties,
     ) {
         SheetHandle()
         AnnounceSheet(title)
