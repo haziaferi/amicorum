@@ -1,0 +1,46 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Read-only token whatever the repository default says: building and testing need nothing more.
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # app/build.gradle refuses anything below JDK 21 (SPEC.md section 8). The runner image
+      # ships the Android SDK (ANDROID_HOME).
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      # v5, not v6: v6's caching is a proprietary component under Gradle's Terms of Use.
+      - uses: gradle/actions/setup-gradle@v5
+      # roborazzi.test.verify compares the ui/theme palette screenshots against the committed
+      # PNGs instead of only rendering them. The same run checks SPEC.md's citations
+      # (spec/SpecCitationsTest), so CI needs only Gradle.
+      - run: ./gradlew assembleDebug testDebugUnitTest -Proborazzi.test.verify=true
+        working-directory: android
+      # Only a release build runs R8, so a broken keep rule shows up here and nowhere else.
+      # app/build.gradle refuses a release without keystore.properties, so the runner makes a
+      # throwaway key; the real one never leaves the owner's machine, and this APK is not kept.
+      - name: Release build (R8), signed with a throwaway key
+        working-directory: android
+        run: |
+          keytool -genkeypair -keystore ci-throwaway.jks -storepass ci-only -keypass ci-only \
+            -alias ci -keyalg RSA -keysize 2048 -validity 1 -dname "CN=amicorum CI"
+          printf 'storeFile=ci-throwaway.jks\nstorePassword=ci-only\nkeyAlias=ci\nkeyPassword=ci-only\n' > keystore.properties
+          ./gradlew assembleRelease
+      # The goldens were recorded on Windows. If Linux rendering differs past the tolerance,
+      # this artifact holds the runner's own renders: commit those to re-baseline.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: roborazzi-diffs
+          path: android/app/build/outputs/roborazzi/
