@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Amicorum</string>
+
+    <string name="widget_spotlight_label">Amicorum — Spotlight</string>
+    <string name="widget_topthree_label">Amicorum — Top 3</string>
+    <string name="widget_random_label">Amicorum — Thinking of</string>
+</resources>

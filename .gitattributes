@@ -1,0 +1,3 @@
+# Hooks run under sh: a CRLF checkout (core.autocrlf=true on Windows) would hand the hook's
+# last argument a trailing \r and break every push.
+.githooks/* text eol=lf
