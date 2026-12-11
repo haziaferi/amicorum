@@ -40,22 +40,29 @@ fun friend(id: String, vararg extra: Pair<String, Any?>): JsonObject =
  * Port of tools/storage.test.mjs: the storage layer and the conflict scan against an in-memory
  * fake of the sync folder, so load, its failure paths, avatar sidecars, folder adoption and every
  * conflict treatment run without a device. One @Test per JS test(), in the same order.
+ *
+ * Open so crypto/EncryptedStorageTest runs every test again over an encrypting folder: [folder]
+ * wraps the fake, and [stored]/[readStored] turn a file's text into what the disk holds and back.
  */
-class StorageTest {
+open class StorageTest {
     private lateinit var fs: FakeFolder
     private lateinit var store: CachedStore
     private lateinit var records: Records
     private lateinit var conflicts: Conflicts
 
-    private fun put(path: String, v: Any?) { fs.disk[path] = if (v is String) v else json(v).toString() }
-    private fun onDisk(path: String): JsonElement? = fs.disk[path]?.let { parseJson(it) }
+    protected open fun folder(disk: FakeFolder): FolderFs = disk
+    protected open fun stored(path: String, text: String): String = text
+    protected open fun readStored(path: String, onDisk: String): String = onDisk
+
+    private fun put(path: String, v: Any?) { fs.disk[path] = stored(path, if (v is String) v else json(v).toString()) }
+    private fun onDisk(path: String): JsonElement? = fs.disk[path]?.let { parseJson(readStored(path, it)) }
     private fun name(e: JsonElement?) = e!!.jsonObject["name"]!!.jsonPrimitive.content
     private fun ids(e: JsonElement?) = e!!.jsonArray.map { it.jsonPrimitive.content }
     private fun cached(key: String) = store.read(key)
 
     @Before fun setUp() {
         fs = FakeFolder()
-        store = CachedStore(fs)
+        store = CachedStore(folder(fs))
         records = Records(store)
         conflicts = Conflicts(store, records)
     }
@@ -170,7 +177,7 @@ class StorageTest {
 
     @Test fun persistAnAvatarGoesToItsSidecarAndTheRecordKeepsOnlyTheMarker() = runBlocking {
         store.persistKey(Keys.friend("f1"), friend("f1", "avatar" to "data:image/jpeg;base64,QUJD"))
-        assertEquals("QUJD", fs.disk["avatars/f1.b64"])
+        assertEquals("QUJD", fs.disk["avatars/f1.b64"]?.let { readStored("avatars/f1.b64", it) })
         assertEquals("file:avatars/f1.b64", onDisk("friends/f1.json")!!.jsonObject["avatar"]!!.jsonPrimitive.content)
     }
 
