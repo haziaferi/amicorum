@@ -30,6 +30,7 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -38,9 +39,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.FocusRequester
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,6 +103,23 @@ object SheetStack {
 /** The sheet (token) a composable is drawn in; 0 on a screen. */
 val LocalSheetLevel = compositionLocalOf { 0L }
 
+/** Whether the sheet a composable is drawn in has finished sliding in; true on a screen. */
+val LocalSheetSettled = compositionLocalOf<State<Boolean>> { mutableStateOf(true) }
+
+/**
+ * Focuses [focus] once the sheet has settled. A field focused while the sheet is still sliding up
+ * gets its autofill popup placed where the field was: on Android 11 with a password manager on,
+ * off the bottom of the screen, where it holds the window focus, so Back freezes the app.
+ */
+@Composable
+fun FocusWhenSettled(focus: FocusRequester) {
+    val settled = LocalSheetSettled.current
+    LaunchedEffect(focus) {
+        snapshotFlow { settled.value }.first { it }
+        runCatching { focus.requestFocus() }
+    }
+}
+
 /**
  * A modal bottom sheet with a heading and a Close button. Every way it closes (Close, back,
  * scrim tap, swipe, or [content]'s own `close()`) ends in [onDismiss], once, which is where the
@@ -129,6 +152,7 @@ fun AppSheet(
     }
     val token = remember { SheetStack.push() }
     DisposableEffect(token) { onDispose { SheetStack.pop(token) } }
+    val settled = remember { derivedStateOf { state.currentValue == SheetValue.Expanded && state.targetValue == SheetValue.Expanded } }
 
     ModalBottomSheet(
         onDismissRequest = { if (!closing) { closing = true; onDismiss() } },
@@ -140,7 +164,7 @@ fun AppSheet(
     ) {
         SheetHandle()
         AnnounceSheet(title)
-        androidx.compose.runtime.CompositionLocalProvider(LocalSheetLevel provides token) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalSheetLevel provides token, LocalSheetSettled provides settled) {
             Box {
                 Column(
                     Modifier

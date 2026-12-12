@@ -385,7 +385,7 @@ The JDK the Gradle daemon runs on is pinned to 21 by `gradle/gradle-daemon-jvm.p
 | Remove a reach-out | acts at once; on recent changes |
 | Remove a gift idea, a date or the next thing to ask | acts at once; on recent changes |
 
-**Evidence:** The question is `AskState`, `AskSheet.kt:42-48`; it is asked at `ListSheets.kt:175`, `SettingsActions.kt:65`, `ConflictsSheet.kt:101` and, for deleting a group, `GroupDetailScreen.kt:146-156`. `archiveFriend()` (`DetailActions.kt:97-109`); `deleteEvent()` (`GroupDetailScreen.kt:93-104`); `clearAskNext()`, `removeGift()`, `removeDate()` and `removeContact()` (`DetailActions.kt:26-77`); `RecentChanges`, `Feedback.kt:83-84`; the toast's Undo, `Toaster.showWithUndo()` at `DetailActions.kt:108`. The owner chose the recent-changes list on scored mockups, 2026-10-14 (appendix A.3). Section 9, "Non-goals", holds what the list keeps until it is migrated.
+**Evidence:** The question is `AskState`, `AskSheet.kt:41-47`; it is asked at `ListSheets.kt:175`, `SettingsActions.kt:65`, `ConflictsSheet.kt:101` and, for deleting a group, `GroupDetailScreen.kt:146-156`. `archiveFriend()` (`DetailActions.kt:97-109`); `deleteEvent()` (`GroupDetailScreen.kt:93-104`); `clearAskNext()`, `removeGift()`, `removeDate()` and `removeContact()` (`DetailActions.kt:26-77`); `RecentChanges`, `Feedback.kt:83-84`; the toast's Undo, `Toaster.showWithUndo()` at `DetailActions.kt:108`. The owner chose the recent-changes list on scored mockups, 2026-10-14 (appendix A.3). Section 9, "Non-goals", holds what the list keeps until it is migrated.
 
 **Acceptance:** Each "asks first" action shows the question and changes nothing when it is cancelled; each "acts at once" action shows no question, shows a toast with Undo, and can be undone from Settings, "Recent changes".
 
@@ -2001,14 +2001,19 @@ the palettes it was solved for.
 ### Dialogs and focus
 
 The system's own dialogs are not used to ask questions: they ignore the skin and stack a second
-kind of modal on a sheet. `AskState` (`AskSheet.kt:48`) is the app's own question, drawn by
-`AskHost()` (`AskSheet.kt:79`) as one more sheet. Each screen keeps one and draws its `AskHost`
+kind of modal on a sheet. `AskState` (`AskSheet.kt:47`) is the app's own question, drawn by
+`AskHost()` (`AskSheet.kt:78`) as one more sheet. Each screen keeps one and draws its `AskHost`
 after its other sheets, and a sheet opened later is a newer window, so the question stacks above
-any sheet it is asked from. `confirm()` (`AskSheet.kt:64`) resolves to true on confirm, and
-`prompt()` (`AskSheet.kt:68`) to the trimmed, non-empty text; both resolve to no however else the
+any sheet it is asked from. `confirm()` (`AskSheet.kt:63`) resolves to true on confirm, and
+`prompt()` (`AskSheet.kt:67`) to the trimmed, non-empty text; both resolve to no however else the
 sheet closes (Cancel, Close, back, a scrim tap), and a second question replaces an unanswered
-first, which resolves to no (`AskSheet.kt:54`). A prompt focuses its field as it opens, so the
-keyboard comes up (`AskSheet.kt:101`). `confirm()` is kept for what cannot be undone (deleting a
+first, which resolves to no (`AskSheet.kt:53`). A prompt focuses its field once the sheet has
+finished sliding in, so the keyboard comes up (`AskSheet.kt:100`). The passphrase and check steps
+of the vault do the same (`VaultSheets.kt:292`, `VaultSheets.kt:352`), all through
+`FocusWhenSettled()` (`SheetCore.kt:115`): a field focused mid-slide gets a password manager's
+popup placed where the field was. On the 6T (Android 11) with AliasVault on, that was off the
+bottom of the screen, where the popup still held the window's focus, so Back froze the app
+until Android offered to close it (2026-12-12). `confirm()` is kept for what cannot be undone (deleting a
 friend for good, replacing data with a backup, discarding a sync conflict's other side);
 `prompt()` names a new tag and takes the short free-text fields that are one line each ("Next time,
 ask about", a gift idea). Deleting a group asks the same way (`GroupDetailScreen.kt:146-156`), and
@@ -2016,36 +2021,36 @@ reads the group again after the answer, since it may have changed or gone while 
 up. Everything reversible acts at once and goes on the recent-changes list (section 9).
 
 All sixteen sheets are Material `ModalBottomSheet`s: thirteen through `AppSheet()`
-(`SheetCore.kt:106-156`), the three group sheets through `GroupSheet()` (`GroupSheets.kt:68`),
+(`SheetCore.kt:129-180`), the three group sheets through `GroupSheet()` (`GroupSheets.kt:68`),
 which live with the groups screen because nothing else opens them. A modal sheet is its own
 window over a scrim: taps, keys and back go to it, not to the screen behind, which is what the
 web build's `inert` had to add by hand. `AppSheet()` does three things, each load-bearing:
 
-1. Names its pane from the live title (`paneTitle = title`, `SheetCore.kt:146`), and marks the
-   title row as a heading (`SheetTitle()`, `SheetCore.kt:200`). Several titles change at runtime
+1. Names its pane from the live title (`paneTitle = title`, `SheetCore.kt:170`), and marks the
+   title row as a heading (`SheetTitle()`, `SheetCore.kt:224`). Several titles change at runtime
    (the onboarding steps), so the name follows the title it is drawn with rather than a label
    wired up separately. The group sheets mark their title as a heading but set no pane title.
 2. Says its title as it opens, and again when the title changes (`AnnounceSheet()`,
-   `SheetCore.kt:188`), and moves focus to the title (`sheetHeading()`, `ScreenHeading.kt:35`).
+   `SheetCore.kt:212`), and moves focus to the title (`sheetHeading()`, `ScreenHeading.kt:35`).
    The TalkBack walk of 2026-11-01 found every sheet opening silent: TalkBack starts a new
    sheet's window on a node of its own choosing and reads neither the pane title nor the
    window's title (both were tried on the emulator), so the name is announced outright, though
    API 36 deprecates that call in favour of pane titles. TalkBack follows the focus move only
    when the move reaches it first, so it starts on the title or on Close (about half each in
    repeated runs on the emulator). Either way it starts inside the sheet: the sheet is ordered
-   before the scrim behind it (`SheetBeforeScrim`, `SheetCore.kt:168`), and its handle is drawn
-   as decoration (`SheetHandle()`, `SheetCore.kt:170`) rather than as Material's "Drag handle"
+   before the scrim behind it (`SheetBeforeScrim`, `SheetCore.kt:192`), and its handle is drawn
+   as decoration (`SheetHandle()`, `SheetCore.kt:194`) rather than as Material's "Drag handle"
    stop. The title is a heading, not a control, so no sheet opens with a ring around its first
    control, which is usually the dismissive one ("Not now"). The group sheets do all of this the
    same way. The one exception is a prompt, whose text field takes focus instead
-   (`focusTitle = r.input == null`, `AskSheet.kt:85`), so the keyboard comes up.
+   (`focusTitle = r.input == null`, `AskSheet.kt:84`), so the keyboard comes up.
 3. Funnels every way it closes (Close, back, a scrim tap, a swipe, or the content's own
    `close()`) into `onDismiss`, exactly once: a `closing` flag guards the two routes
-   (`SheetCore.kt:117-129`). So the per-sheet hooks run however a sheet is closed: paying the
+   (`SheetCore.kt:140-152`). So the per-sheet hooks run however a sheet is closed: paying the
    group-member reschedule (`GroupDetailScreen.kt:179-180`) and marking an onboarding step seen
    (`dismiss()`, `Onboarding.kt:73-77`). `close()` animates the sheet away first and calls
    `onDismiss` when the hide finishes; with reduced motion it calls it at once
-   (`SheetCore.kt:121`).
+   (`SheetCore.kt:144`).
 
 Nothing records and restores focus by hand: the sheet is a separate window, so the screen's own
 focus is never moved, and nothing behind it is destroyed by a re-render while it is open. Back
@@ -2054,7 +2059,7 @@ all, so it cannot linger in the focus order the way the web build's merely trans
 did. The theme picker saves in place and the buttons recompose with the new selection under the
 finger, so focus stays on the button just pressed with no refocusing.
 
-`SheetStack` (`SheetCore.kt:84-92`) tracks the open sheets bottom to top, and the toast is drawn
+`SheetStack` (`SheetCore.kt:90-98`) tracks the open sheets bottom to top, and the toast is drawn
 only by the topmost (`ToastHost()`, `Feedback.kt:142-148`): a sheet's window would otherwise
 cover the screen's toast.
 
@@ -2071,7 +2076,7 @@ modifiers and a `Role`, never with a bare `pointerInput` tap detector, which is 
 keyboard and to TalkBack. (The search bar's tap-to-focus is a `pointerInput` only because the
 field inside it is the real, focusable target, `HomeScreen.kt:438`.) State goes on `selectable`
 for the theme and mode buttons (`PickerButton()`, `ListSheets.kt:136-149`), on Material's
-`FilterChip` for chips (`ChoiceChip()`, `SheetCore.kt:274`), on `toggleable` with
+`FilterChip` for chips (`ChoiceChip()`, `SheetCore.kt:298`), on `toggleable` with
 `Role.Switch` for the switch rows (smaller home and quiet mode, `SwitchRow()`,
 `SettingsScreen.kt:391-406`; pause, `DetailScreen.kt:449`; group members), and with
 `Role.Checkbox` for the contacts-import checklist rows (`ContactsImportSheet.kt:101`). In every
@@ -2090,7 +2095,7 @@ What TalkBack reads follows from four rules, each from the walk of 2026-11-01:
 - **One name per control.** A control that names itself in `contentDescription` hides the text
   drawn inside it: the home row's Log reads "Log that you reached out to Ana", not that and then
   "Log" (`HomeRow.kt:141`), and a date button reads "Birthday, Pick a date" once
-  (`DateField()`, `SheetCore.kt:304`; `PauseUntilField()`, `DetailUi.kt:217`). Its hold is the
+  (`DateField()`, `SheetCore.kt:328`; `PauseUntilField()`, `DetailUi.kt:217`). Its hold is the
   "Pick a date" action, so the name does not describe the hold as well.
 - **A label beside a control that already says it is not a stop of its own.** The add form's
   Birthday and Anniversary labels, and "Or pause until" on a friend, are hidden from TalkBack
@@ -2167,7 +2172,7 @@ and a sheet closes without sliding away. This is vestibular safety, not taste.
 Font scale is handled by not fighting it: every size is in sp, and no text container has a fixed
 height, so larger text makes layouts taller rather than clipping; the tiers were chosen so every
 label still fits at 130%; a control drawn at a tier takes the tier as its minimum height, not a
-fixed one (the inline date field, `DateField()`, `SheetCore.kt:316`). A word never breaks across
+fixed one (the inline date field, `DateField()`, `SheetCore.kt:340`). A word never breaks across
 lines. Controls that share a row by weight (Log today and Earlier…, Message, Plan something and
 Share, the three log-date picks, `FriendSheets.kt:199`, and the cadence sheet's days, months and
 years, `FriendSheets.kt:81`) sit in a `WordSafeRow()` (`WordSafeRow.kt:16`), which stacks them
@@ -2821,7 +2826,7 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 | onboarding prompt | home |
 | group edit, group members, group event | the groups screens |
 
-**Evidence:** `AppSheet()` (`SheetCore.kt:106-128`); the group sheets at `GroupSheets.kt:60-63`.
+**Evidence:** `AppSheet()` (`SheetCore.kt:129-151`); the group sheets at `GroupSheets.kt:60-63`.
 
 **Acceptance:** `SheetsUiTest.kt` and `SheetAccessibilityTest.kt` pass, and no sheet has a route in `AppNavHost.kt`.
 
