@@ -180,10 +180,10 @@ private fun firstStep(state: VaultState): VaultStep = when (state) {
 }
 
 /**
- * After an unlock with the recovery key, often because the passphrase is forgotten. The app has
- * no way to change the passphrase yet (R34), so the toast promises none.
+ * After an unlock with the recovery key, often because the passphrase is forgotten. No way to
+ * change the passphrase yet (R34), so it promises none; short, as a plain toast stays 2.6 s.
  */
-internal const val RECOVERY_UNLOCKED = "Unlocked — this phone will remember it. Keep the recovery key: a new phone will need it or the passphrase."
+internal const val RECOVERY_UNLOCKED = "Unlocked — this phone will remember it. Keep your recovery key."
 
 /** Downloads on the phone's own storage, where Save as file starts. */
 internal val DOWNLOADS_DOCUMENT: Uri =
