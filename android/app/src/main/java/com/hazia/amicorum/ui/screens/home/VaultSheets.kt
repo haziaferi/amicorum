@@ -23,7 +23,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +51,7 @@ import com.hazia.amicorum.data.crypto.VaultState
 import com.hazia.amicorum.data.crypto.WrongSecretException
 import com.hazia.amicorum.data.logError
 import com.hazia.amicorum.ui.sheets.AppSheet
+import com.hazia.amicorum.ui.sheets.FocusWhenSettled
 import com.hazia.amicorum.ui.sheets.InlineTextButton
 import com.hazia.amicorum.ui.sheets.SheetIntro
 import com.hazia.amicorum.ui.sheets.SheetSaveButton
@@ -278,7 +278,6 @@ private fun PassphraseSheet(onDismiss: () -> Unit, onContinue: suspend (CharArra
     var failed by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     val firstProblem = PassphraseRules.check(first.toCharArray())
     val problem = PassphraseRules.check(first.toCharArray(), second.toCharArray())
@@ -290,6 +289,7 @@ private fun PassphraseSheet(onDismiss: () -> Unit, onContinue: suspend (CharArra
         }
     }
     AppSheet("Choose a passphrase", onDismiss, focusTitle = false, secure = true) {
+        FocusWhenSettled(focus)
         SheetIntro("It locks your notes about people in the sync folder, on every device. At least ${PassphraseRules.MIN_LENGTH} characters; spaces are fine. Only you will know it — the next step gives you a recovery key in case it is ever forgotten.")
         SecretField(
             first, { first = it; failed = null }, "Passphrase", "vault-passphrase",
@@ -341,7 +341,6 @@ private fun CheckKeySheet(onDismiss: () -> Unit, onShowAgain: () -> Unit, onChec
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val submit = {
         if (entered.isNotBlank() && !busy) scope.launch {
             busy = true; error = null
@@ -350,6 +349,7 @@ private fun CheckKeySheet(onDismiss: () -> Unit, onShowAgain: () -> Unit, onChec
         }
     }
     AppSheet("Check your saved key", onDismiss, focusTitle = false, secure = true) {
+        FocusWhenSettled(focus)
         SheetIntro("Enter or paste the key from where you saved it. The app has taken it off the clipboard, so this checks the copy you kept. Nothing is encrypted until it matches.")
         OutlinedTextField(
             value = entered,

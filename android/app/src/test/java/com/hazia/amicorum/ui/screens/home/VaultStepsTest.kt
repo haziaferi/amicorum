@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -115,6 +117,22 @@ class VaultStepsTest {
         compose.settle()
         runBlocking { records.store.flushWrites() }
         assertEquals("${disk.disk.keys}", 3, disk.disk.keys.count { it.startsWith("tags/") })
+    }
+
+    @Test fun thePassphraseFieldTakesFocusOnlyOnceTheSheetHasSlidIn() {
+        // Focused mid-slide, a password manager's popup lands where the field was: off screen.
+        val vault = session()
+        runBlocking { vault.refresh() }
+        compose.mainClock.autoAdvance = false
+        compose.setThemed {
+            val state by vault.state.collectAsState()
+            VaultSteps(vault, state, open = true, onClosed = {}, chooseFolder = {})
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("vault-passphrase").assertIsNotFocused()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithTag("vault-passphrase").assertIsFocused()
     }
 
     @Test fun showingTheKeyAgainKeepsTheSameKey() {
