@@ -12,7 +12,7 @@ Kinds: O owner rule · D decided · I inherited · A assumed · Q open.
 
 Where this file and the code disagree, the code is right and this file is a bug. `SpecCitationsTest` checks every `file:line` citation above the appendix on each `testDebugUnitTest` run.
 
-Sections 1 and 10 and the out-of-scope list are written as rules. Sections 2 to 9 keep the prose format they had before the migration and move to rules one topic at a time; `SPEC-history.md` records each pass. The appendix is a dated record kept as written: an entry there was true on its date.
+Sections 1, 10 and 11 and the out-of-scope list are written as rules. Sections 2 to 9 keep the prose format they had before the migration and move to rules one topic at a time; `SPEC-history.md` records each pass. The appendix is a dated record kept as written: an entry there was true on its date.
 
 ## Rule index
 
@@ -47,6 +47,20 @@ Sections 1 and 10 and the out-of-scope list are written as rules. Sections 2 to 
 | D-R25 | Add form state | 10. Structure and navigation |
 | D-R26 | Overlay sheets | 10. Structure and navigation |
 | D-R27 | Tests | 10. Structure and navigation |
+| O-R33 | Encrypted sync folder | 11. Encryption |
+| D-R34 | Vault header and keys | 11. Encryption |
+| O-R35 | Passphrase rules | 11. Encryption |
+| O-R36 | Key derivation cost | 11. Encryption |
+| O-R37 | Recovery key | 11. Encryption |
+| D-R38 | Setup writes nothing until the key is checked | 11. Encryption |
+| O-R39 | Daily unlock without a fingerprint | 11. Encryption |
+| D-R40 | Folder states | 11. Encryption |
+| D-R41 | Nothing changes while the vault is closed | 11. Encryption |
+| O-R42 | No screenshots of the vault steps | 11. Encryption |
+| D-R43 | Encrypted backups | 11. Encryption |
+| Q-R44 | Two phones setting up one folder | 11. Encryption |
+| Q-R45 | Actions taken while locked | 11. Encryption |
+| O-R46 | Lock screen and app lock | 11. Encryption |
 | D-R28 | Accounts and servers | Out of scope |
 | D-R29 | Analytics and telemetry | Out of scope |
 | D-R30 | Sync of its own | Out of scope |
@@ -65,6 +79,12 @@ Sections 1 and 10 and the out-of-scope list are written as rules. Sections 2 to 
 | Sync folder | the Storage Access Framework folder the user picks, where every record is written |
 | Sheet | an overlay drawn over the current screen; never a navigation route |
 | Recent changes | the last five changes, each undoable from Settings |
+| Vault | the encrypted sync folder: its files and the header that opens them (section 11) |
+| Vault header | `amicorum-vault.json`, the one plain file in the folder (R34) |
+| Data key | the random key every file in the vault is encrypted with |
+| Passphrase | the secret the owner chooses; it wraps the data key (R35) |
+| Recovery key | the 32-character key shown once at setup; it also wraps the data key (R37) |
+| Locked | the vault is in the folder but this phone has no key for it yet (R40) |
 
 ## 1. Purpose and jobs
 
@@ -287,6 +307,7 @@ forgetmenot was a Capacitor WebView app (JavaScript UI, Kotlin plugins) until ph
 | `<kind>/<id>.lost-<stamp>.json` | the losing side of a conflict settled without the user; nothing reads it |
 | `<name>.tmp`, `<name>.bak` | a write in progress; left behind only by a write that died, then reused or cleared |
 | `fm_group_<id>.json` at the top | read only, for a group missing from `groups/` (an older layout) |
+| `amicorum-vault.json` at the top | the vault header, the one plain file; every other file above is encrypted (R33, R34) |
 
 The files are overwritten in place, not added beside the old ones, and the app settles Syncthing's `.sync-conflict-` copies itself (section 3).
 
@@ -702,6 +723,7 @@ by `resolveDirs()` (`SafFolder.kt:236-242`).
 
 ```
 <chosen folder>/
+├── amicorum-vault.json        the vault header, plain text (section 11)
 ├── friend_index.json          ["m4k2p1abc9de", ...]        insertion order, ids only
 ├── tag_index.json             ["m4k2p1f0a1b2", ...]
 ├── group_index.json
@@ -718,13 +740,17 @@ by `resolveDirs()` (`SafFolder.kt:236-242`).
     └── amicorum-backup-2026-09-02-k3f9.json
 ```
 
-Files are compact JSON, as the web build wrote them. Syncthing conflict copies, and the
+Files are compact JSON, as the web build wrote them; on disk, every file but the header holds that
+JSON encrypted, as `amicorum-enc-1:` and Base64 (R33). Syncthing conflict copies, and the
 `<id>.lost-<updatedAt>.json` copies the conflict scan keeps, appear beside their originals in
 these directories; section 3 covers both. A `<name>.tmp` or `<name>.bak` beside a file is a write
 in progress or one interrupted by a crash, recovered on the next listing of that directory
 (section 6).
 
 ### Backup export and import
+
+A backup is encrypted like every file in the vault, and import opens it before anything below
+applies (R43). This section describes the plain text inside.
 
 `export()` (`Backup.kt:60-77`) serialises the cache into a flat object mapping storage key to the
 *stringified* record — a JSON file of JSON strings, pretty-printed with a two-space indent
@@ -2821,6 +2847,249 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 
 **Since:** 2026-10-22 · unrecorded · migrated
 
+## 11. Encryption
+
+The sync folder is encrypted (roadmap phase P2, `docs/roadmap-2026-12-11.md` §3). Everything the app writes there is ciphertext except one plain header file, and each phone keeps its own copy of the key, so the passphrase is typed once per phone. The setup steps were chosen by scoring in `docs/setup-flow-2026-12-11.md`.
+
+### O-R33 · Encrypted sync folder
+
+**Rule:** Every file the app writes in the sync folder is encrypted, except the vault header (R34). Each file is sealed on its own under the vault's data key, as below. File names stay random ids. A file that does not open with the key at its own path is unreadable, never taken in as plain data.
+
+**Why:** The owner chose to encrypt everything (roadmap, answer 1). Binding the path stops one person's record being passed off as another's; random ids reveal how many records there are, not who they are.
+
+**Values:**
+
+| Part | Value |
+|---|---|
+| Cipher | AES-256-GCM, a fresh random 96-bit nonce per write, 128-bit tag |
+| Stored form | `amicorum-enc-1:` + Base64(nonce ‖ ciphertext ‖ tag) |
+| Associated data | `amicorum/v1/file/` + the file's canonical path |
+| Syncthing conflict copy | opens as the file it copies (`x.sync-conflict-<date>-<time>-<device>.json` as `x.json`) |
+| Plain-text file | unreadable (`READ_FAILED`) |
+| Header | plain; hidden from the root listing and out of reach of the data store |
+
+**Evidence:** `Aead` (`Aead.kt:15`) and its `seal()` (`Aead.kt:25-32`); `FileCipher` (`EncryptingFolder.kt:17-45`), with `MAGIC` (`EncryptingFolder.kt:18`) and `canonicalPath()` (`EncryptingFolder.kt:22-27`); `EncryptingFolder` (`EncryptingFolder.kt:56`), whose `readFile()` (`EncryptingFolder.kt:66-71`) refuses a file that does not open and whose `isHeader()` (`EncryptingFolder.kt:92`) keeps the header out.
+
+**Acceptance:** `CryptoTest` and `EncryptingFolderTest` pass; after setup every file in the folder except `amicorum-vault.json` starts with `amicorum-enc-1:` (`VaultSessionTest`, `beforeSetupNothingIsWrittenAndAfterItEverythingIsEncrypted`).
+
+**Since:** 2026-12-11 · owner · migrated
+
+### D-R34 · Vault header and keys
+
+**Rule:** The folder's one plain file, `amicorum-vault.json`, holds what rebuilds the keys and nothing about the people stored: the fields below. The data key is 32 random bytes made once per vault. The passphrase and the recovery key only wrap it, so a passphrase change rewrites the header and no data. Each wrap is bound to the vault id, so a wrap copied from another vault does not open this one. A header this build does not understand, including one whose key-derivation settings fall outside the limits below, reads as an unknown header (R40).
+
+**Values:**
+
+| Field | Holds |
+|---|---|
+| `format`, `version` | `amicorum-vault`, 1 |
+| `vaultId` | 16 random bytes, Base64 |
+| `kdf` | the Argon2id settings and a 16-byte salt (R36) |
+| `passphraseWrap` | the data key sealed by the passphrase key; associated data `amicorum/v1/wrap/passphrase/<vaultId>` |
+| `recoveryWrap` | the data key sealed by a key derived from the recovery key with HKDF-SHA256; associated data `amicorum/v1/wrap/recovery/<vaultId>`; absent when no recovery key was made |
+
+| Header setting | Accepted |
+|---|---|
+| algorithm | `argon2id` only |
+| memory | 8 KiB per lane up to 256 MiB |
+| passes | 1 to 10 |
+| lanes | 1 to 4 |
+| salt | 8 to 64 bytes |
+
+**Why:** The header sits in a shared folder; a damaged or hostile one could otherwise ask for gigabytes of memory, or endless passes, on every unlock.
+
+**Known gap:** The header itself is not authenticated. Someone who can write to the folder can blank `recoveryWrap`, and the recovery key then stops working without a warning; a passphrase change keeps the header's `recoveryWrap` as it finds it. No screen changes the passphrase yet (`changePassphrase()` exists in code only).
+
+**Evidence:** `VaultHeader` (`Vault.kt:13-23`); `create()` (`Vault.kt:39-57`); `aad()` (`Vault.kt:98`); `recoveryKek()` (`Vault.kt:100-101`); `decode()` (`Vault.kt:87-93`) with `withinLimits()` (`Kdf.kt:45-47`); `DataKey` (`Aead.kt:80`); `changePassphrase()` (`KeyVault.kt:133-138`).
+
+**Acceptance:** `CryptoTest` passes `aWrapIsBoundToItsVault` and `changingThePassphraseKeepsTheDataKeyAndTheRecoveryKey`; `SetupAndRulesTest` passes `aHeaderAskingForAnUnboundedKeyDerivationReadsAsUnknown`.
+
+**Since:** 2026-12-11 · builder · own words
+
+### O-R35 · Passphrase rules
+
+**Rule:** A new passphrase has at least 15 characters as a person counts them (after NFC normalisation, in code points), is not guessable as below, and is typed twice. There are no rules about kinds of characters; spaces, paste and showing the text are allowed. The passphrase is NFC-normalised before key derivation, so the same text typed on two keyboards gives the same key.
+
+**Values:**
+
+| Check | Refused when |
+|---|---|
+| Length | fewer than 15 characters |
+| List | the whole passphrase, lower-cased with spaces removed, is on a short list of common long passwords |
+| Patterns | one character repeated; a run along the alphabet, the digits or a keyboard row; the app's own names repeated or followed by digits |
+| Repeat | the second entry differs |
+
+Substrings are not checked: NIST compares the whole secret.
+
+**Why:** NIST SP 800-63B-4 asks for 15 characters when a password is the only factor. The header can be copied and guessed offline, so length matters more than character rules (`docs/setup-flow-2026-12-11.md`).
+
+**Evidence:** `MIN_LENGTH` (`PassphraseRules.kt:13`); `length()` (`PassphraseRules.kt:32-35`); `check()` (`PassphraseRules.kt:38-44`); `guessable()` (`PassphraseRules.kt:51-61`); the normalisation in `derive()` (`Kdf.kt:59-62`).
+
+**Not built yet:** "Suggest one", a button that proposes a passphrase of random words. Its word list's language and licence are open questions in the setup-flow record.
+
+**Acceptance:** `SetupAndRulesTest` passes `fifteenCharactersAsAPersonCountsThem`, `guessableOnesAreRefusedWholeNotBySubstring` and `theRepeatMustMatch`; `CryptoTest` passes `kdfTreatsComposedAndDecomposedAccentsAsTheSamePassphrase`.
+
+**Since:** 2026-12-11 · owner · migrated
+
+### O-R36 · Key derivation cost
+
+**Rule:** The passphrase key is derived with Argon2id at the settings below, with a new random salt for every passphrase. It runs only at setup, at an unlock with the passphrase and at a passphrase change, never at a daily start (R39).
+
+**Values:**
+
+| Setting | Value |
+|---|---|
+| Memory | 64 MiB |
+| Passes | 3 |
+| Lanes | 1 |
+| Salt | 16 bytes |
+| Output | 32 bytes |
+| Time, measured 2026-12-11 | 0.41 s on the 9 Pro, 0.74 s on the 6T |
+
+**Why:** RFC 9106's second recommended setting. The owner chose 64 MiB from the scored options: each doubling of memory moved the cracked share by about 1.6 points and roughly doubled the wait.
+
+**Evidence:** `DEFAULT_MEMORY_KIB` (`Kdf.kt:34-36`); `newParams()` (`Kdf.kt:49-53`); `derive()` (`Kdf.kt:59-81`).
+
+**Acceptance:** `CryptoTest` passes `kdfDefaultsAreRfc9106SecondRecommendation`.
+
+**Since:** 2026-12-11 · owner · migrated
+
+### O-R37 · Recovery key
+
+**Rule:** Setup gives a recovery key: 160 random bits shown once as 32 Crockford Base32 characters in eight groups of four. The app never stores it. Setup finishes only when the whole key is entered back, typed or pasted, and opens the new vault through its recovery wrap. Reading a key forgives case, spaces and dashes, and reads I and L as 1 and O as 0. The key can be kept in the ways below.
+
+**Values:**
+
+| Way | What happens |
+|---|---|
+| Copy | the key goes on the clipboard marked sensitive, so the keyboard's clipboard preview hides it; the clipboard is cleared, if it still holds the key, on leaving the key step and when setup finishes |
+| Save as file | the system file picker, `amicorum-recovery-key.txt`; a place inside the sync folder is refused and the empty file the picker made there is deleted |
+| Show the key again | from the check step, the same key |
+| Screenshot | blocked (R42) |
+
+**Why:** Without it, a forgotten passphrase loses the data for good, by design (roadmap §3). Entering the whole key runs the real recovery check, so a saved copy with a typo is caught while it can still be fixed. A key saved in the sync folder would sync next to the data it unlocks.
+
+**Evidence:** `RecoveryKey` (`RecoveryKey.kt:8`) and its `parse()` (`RecoveryKey.kt:32-52`); `commit()` (`KeyVault.kt:105-113`); `copySensitive()` (`VaultSheets.kt:186`); `clearIfOurs()` (`VaultSheets.kt:196`); the refusal, `inSyncFolder` (`VaultSheets.kt:108-113`), which asks `holds()` (`SafFolder.kt:50`).
+
+**Acceptance:** `CryptoTest` passes its three `recoveryKey…` tests; `SetupAndRulesTest` passes `aWrongKeyCommitsNothingAndTheRightOneInAnyCaseOrSpacingDoes`; `VaultStepsTest` passes `setupWritesTheVaultOnlyWhenTheSavedKeyMatches` and `showingTheKeyAgainKeepsTheSameKey`. Not covered by a test: the sensitive mark, the clearing of the clipboard and the refusal of the sync folder.
+
+**Since:** 2026-12-11 · owner · migrated
+
+### D-R38 · Setup writes nothing until the key is checked
+
+**Rule:** Setup runs in three sheets: passphrase, recovery key, check. Argon2id runs after the passphrase step and the new vault stays in memory; nothing reaches the folder or the phone's key store until the check passes. Closing a sheet before then discards it and leaves the folder as it was. Once the check passes, writing the header, storing the phone's key and loading the folder finish even if the sheet is closed. Setup refuses a folder that already holds a vault or app data, also when one arrives while the steps are open.
+
+**Why:** A swiped sheet, or the system ending the app while the owner saves the key in a password manager, would otherwise leave a vault whose key is gone. In the scoring, writing the vault before the check never reached the front.
+
+**Evidence:** `Pending` (`KeyVault.kt:52-65`); `prepare()` (`KeyVault.kt:94-97`); `commit()` (`KeyVault.kt:105-113`); the sheets' `close()` (`VaultSheets.kt:98-103`); the session's `commit()` (`VaultSession.kt:77-78`), outside the sheet's cancellation.
+
+**Acceptance:** `SetupAndRulesTest` passes `prepareWritesNothingAndADroppedSetupLeavesTheFolderNew`, `commitRefusesWhenTheFolderGainedAVaultMeanwhile`, `discardingAfterCommitKeepsTheVaultsKey` and `aDiscardedSetupCannotBeCommitted`; `VaultStepsTest` passes `closingDuringSetupWritesNothing`; `VaultSessionTest` passes `closingTheSheetDuringCheckAndFinishStillOpensTheVault`.
+
+**Since:** 2026-12-11 · builder · own words
+
+### O-R39 · Daily unlock without a fingerprint
+
+**Rule:** After setup or an unlock, the phone keeps its own copy of the data key, sealed by an AES-256-GCM key in the Android Keystore (in StrongBox where the phone has one) that needs no fingerprint, screen lock or other authentication. With it, the app, reminders after a reboot, notification actions and widgets open the data in the background. The copy lives in `noBackupFilesDir`, never in the sync folder or a device backup, with the id of the vault it opens. The passphrase or the recovery key is asked for only on a phone with no copy for this vault: a second phone, a reinstall, cleared app data, or a Keystore key that no longer opens the copy.
+
+**Why:** The owner, 2026-12-11: "Fingerprint is completely optional and not required for normal function."
+
+**Evidence:** `AndroidKeystoreWrap` (`DeviceKeys.kt:33`), with `setUserAuthenticationRequired(false)` (`DeviceKeys.kt:51`); `DeviceKeyFile` (`DeviceKeys.kt:86`) and its `load()` (`DeviceKeys.kt:104-128`); the file, `DEVICE_KEY_FILE` (`AppContainer.kt:82`), in `noBackupFilesDir` (`AppContainer.kt:46`).
+
+**Acceptance:** `KeyVaultTest` passes `aSecondPhoneNeedsThePassphraseOnceThenOpensByItself`, `whenThePhonesKeyIsGoneThePassphraseIsAskedAgain`, `theKeyFileOpensOnlyTheVaultItWasSavedFor` and `aDamagedKeyFileMeansAskingAgainNotACrash`; `DeviceStateTest` passes, so R12 lists the key file.
+
+**Since:** 2026-12-11 · owner · migrated
+
+### D-R40 · Folder states
+
+**Rule:** When a folder is picked, and at each start, the app reads the folder's vault state and shows the sheet in that state's row over home. The sheets can be set aside; home's banner brings them back. "Try again" reads the folder again and, when that opens a vault that was closed, loads its data as an unlock does. A wrong passphrase or recovery key gets one calm line ("That passphrase doesn’t open this folder.") and no lockout: the header can be copied and guessed elsewhere, so a lockout would protect nothing.
+
+**Values:**
+
+| State | Found when | Sheet |
+|---|---|---|
+| NoFolder | no folder picked, or its grant is gone | none (R17) |
+| NeedsSetup | no header and no app data | setup (R38) |
+| NeedsSecret | a header this phone has no key for | "Unlock this folder": the passphrase, or the recovery key instead |
+| Unlocked | a header and this phone's key for it | none |
+| PlainData | app data in plain text, no header (a forgetmenot folder) | "This folder isn’t encrypted": choose another folder; moving it in is phase P3 |
+| HeaderMissing | encrypted files, no header | "The vault file is missing": try again, or choose another folder |
+| UnknownHeader | a header this build cannot read, or outside the limits in R34 | "This vault can’t be read": the same two |
+| Unavailable | the folder could not be read | "Couldn’t read the folder": the same two |
+
+**Evidence:** `VaultState` (`KeyVault.kt:9-32`); `open()` (`KeyVault.kt:67-81`) and `dataWithoutHeader()` (`KeyVault.kt:148-167`); `firstStep()` (`VaultSheets.kt:175-179`); `FolderStateSheet()` (`VaultSheets.kt:386`); `retry()` (`VaultSession.kt:58-67`).
+
+**Acceptance:** `KeyVaultTest` passes its state tests, from `anEmptyFolderNeedsSetupNoFolderAndAGoneFolderSaySo` to `aDamagedOrForeignHeaderIsUnknownHeader`; `VaultStepsTest` passes `aPlainFolderSaysWhyAndOffersAnother` and `aLockedFolderUnlocksWithItsPassphraseOrRecoveryKey`; `VaultSessionTest` passes `tryAgainAfterAnUnreadableStartLoadsTheFolderBeforeAnythingIsSaved`.
+
+**Since:** 2026-12-11 · builder · own words
+
+### D-R41 · Nothing changes while the vault is closed
+
+**Rule:** While the vault is not open, the data store sees no folder: every read and write fails as it does with no folder picked, so nothing of the user's is written, in plain text or at all. While the folder holds data this phone has not opened (every state except Unlocked, NoFolder and NeedsSetup), start and pull-to-refresh leave the cache, reminders and widgets as they are: rebuilt from an empty folder, they would cancel every alarm and blank every widget. When the vault opens, its data is loaded as a freshly picked folder's is, and anything made before (the starter tags, people added before setup) is written into it, encrypted. If that load fails, the store turns read-only and home shows its banner, instead of writing its old cache over the folder.
+
+**Evidence:** `VaultFolder` (`VaultFolder.kt:15`) and its `data()` (`VaultFolder.kt:32`); `holdsUnopenedData` (`VaultSession.kt:36-40`), read by `holdsUnopenedData()` (`SyncSession.kt:74`) at start and `holdsUnopenedData()` (`SyncSession.kt:85`) on refresh; `opened()` (`VaultSession.kt:95-106`).
+
+**Acceptance:** `EncryptedStorageTest` passes; `VaultSessionTest` passes `beforeSetupNothingIsWrittenAndAfterItEverythingIsEncrypted`, `aFreshInstallPicksAFolderThenSetsUpAndTheFolderGetsEverything`, `aVaultThisPhoneHasNotOpenedLeavesRemindersAndTheCacheAlone` and `aFailedLoadAfterUnlockLeavesTheStoreReadOnly`.
+
+**Since:** 2026-12-11 · builder · own words
+
+### O-R42 · No screenshots of the vault steps
+
+**Rule:** While a vault sheet is showing, the window blocks screenshots and screen recording and blanks its Recents thumbnail (`FLAG_SECURE`).
+
+**Why:** The owner chose it from the scored options: a screenshot of the recovery key lands in the gallery, and usually in a photo backup.
+
+**Evidence:** `SecureWhile()` (`VaultSheets.kt:420-426`), and its call `SecureWhile(vaultShowing)` (`HomeScreen.kt:263`).
+
+**Acceptance:** none automated, since no test reads the window's flags: on a phone, a screenshot during setup is refused.
+
+**Since:** 2026-12-11 · owner · migrated
+
+### D-R43 · Encrypted backups
+
+**Rule:** A backup is written through the vault like any other file, so it is encrypted under the data key and bound to `backups/<file name>`. Import opens a picked file under its own name, or under that name with a copy suffix such as " (1)" removed. A file that opens under neither, a backup from another vault, or any encrypted backup while the vault is closed is refused with "This backup is locked with another folder’s key, or its file was renamed — nothing was imported", and nothing changes. A plain backup, from forgetmenot or an earlier build, imports as section 2 describes.
+
+**Why:** A plain backup in the folder would undo the encryption of every other file.
+
+**Known gap:** A backup renamed to anything else cannot be imported until it gets its old name back.
+
+**Evidence:** `parse()` (`Backup.kt:99-103`); `RENAMED_COPY` (`Backup.kt:57`); `Encrypted` (`Backup.kt:50`); `openCopy()` (`VaultFolder.kt:30`); the message, `ImportCheck.Encrypted` (`SettingsActions.kt:58`).
+
+**Acceptance:** `VaultSessionTest` passes `anEncryptedBackupImportsUnderItsNameOrACopySuffix`.
+
+**Since:** 2026-12-12 · builder · own words
+
+### Q-R44 · Two phones setting up one folder
+
+**Rule:** What should happen when two phones set up a vault in the same empty folder before either sees the other's header?
+
+**Default:** none built. Today each phone writes its own header and its own records. Syncthing keeps one header and turns the other into a conflict copy, which the app hides. The other phone's records do not open with the surviving key, and the conflict scan deletes a conflict copy it cannot read (`fsDelete()`, `Conflicts.kt:126`), so records can be lost for good, without a message. Options: stop writing and ask the owner which vault to keep when a second vault id shows up; or, once both passphrases are entered, re-encrypt the other vault's records under the surviving key.
+
+**Why:** The loss is silent and permanent.
+
+**Since:** 2026-12-12 · builder · own words
+
+### Q-R45 · Actions taken while locked
+
+**Rule:** A reach-out logged from a widget or a notification button while the vault is closed is not saved today. Should it be kept and written once the vault opens, or refused with a message?
+
+**Default:** none proposed. Since the phone keeps its key (R39), this happens only on a phone that has not unlocked this folder yet, or whose key no longer opens.
+
+**Why:** A tap that looks done and is then lost breaks trust in the log.
+
+**Since:** 2026-12-12 · builder · own words
+
+### O-R46 · Lock screen and app lock
+
+**Rule:** Notifications show a friend's name only while the phone is unlocked (Android's private notification version). An app lock with fingerprint or device credential is optional, off by default, and guards the screens only. While it is on and the app is locked, widgets show nothing.
+
+**Status:** not built yet (phase P2). The code sets no notification visibility or public version, and has no app lock.
+
+**Why:** The owner decided it on 2026-12-11 (roadmap §3): a name on the lock screen tells anyone nearby whom the owner is thinking of.
+
+**Acceptance:** once built: with the phone locked, a nudge shows no name; with the app lock on and the app locked, no widget shows a friend.
+
+**Since:** 2026-12-11 · owner · migrated
+
 ## Acceptance list
 
 - R01 · Jobs: Each job can be done from the screens in R22, and its row's result holds.
@@ -2850,6 +3119,18 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 - R25 · Add form state: A name typed on the add form survives a rotation and a resume; leaving the add screen and opening it again starts from a freshly seeded form.
 - R26 · Overlay sheets: `SheetsUiTest.kt` and `SheetAccessibilityTest.kt` pass, and no sheet has a route in `AppNavHost.kt`.
 - R27 · Tests: `./gradlew testDebugUnitTest -Proborazzi.test.verify=true` passes in CI.
+- R33 · Encrypted sync folder: `CryptoTest` and `EncryptingFolderTest` pass; after setup every file in the folder except `amicorum-vault.json` starts with `amicorum-enc-1:`.
+- R34 · Vault header and keys: a wrap from another vault does not open this one, a passphrase change keeps the data key and the recovery key, and a header asking for key derivation outside the limits reads as unknown.
+- R35 · Passphrase rules: 15 characters as a person counts them, guessable ones refused whole, the repeat must match, and composed and decomposed accents give the same key.
+- R36 · Key derivation cost: `CryptoTest` passes `kdfDefaultsAreRfc9106SecondRecommendation`.
+- R37 · Recovery key: setup finishes only with the whole key entered back, in any case or spacing; showing it again shows the same key.
+- R38 · Setup writes nothing until the key is checked: a dropped or closed setup leaves the folder new; a sheet closed during "Check and finish" still leaves the vault open and loaded.
+- R39 · Daily unlock without a fingerprint: a second phone needs the passphrase once and then opens by itself; a lost or damaged key file means asking again, not a crash.
+- R40 · Folder states: each state in the table is found as its row says, and "Try again" after an unreadable start loads the folder before anything is saved.
+- R41 · Nothing changes while the vault is closed: nothing is written before setup; a locked vault leaves reminders and the cache alone; a failed load after unlock leaves the store read-only.
+- R42 · No screenshots of the vault steps: on a phone, a screenshot during setup is refused.
+- R43 · Encrypted backups: an encrypted backup imports under its name or with a " (1)" suffix, and is refused under any other name or on another phone.
+- R46 · Lock screen and app lock: once built, a locked phone shows no name in a nudge, and the app lock hides friends from widgets.
 
 ## Out of scope
 
