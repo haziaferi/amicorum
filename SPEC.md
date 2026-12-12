@@ -2976,7 +2976,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Evidence:** `RecoveryKey` (`RecoveryKey.kt:8`) and its `parse()` (`RecoveryKey.kt:32-52`); `commit()` (`KeyVault.kt:105-113`); `copySensitive()` (`VaultSheets.kt:207`); `clearIfOurs()` (`VaultSheets.kt:217`); the refusal, `inSyncFolder` (`VaultSheets.kt:109-114`), which asks `holds()` (`SafFolder.kt:50`); the picker's start, `CreateKeyFile` (`VaultSheets.kt:197`).
 
-**Acceptance:** `CryptoTest` passes its three `recoveryKey…` tests; `SetupAndRulesTest` passes `aWrongKeyCommitsNothingAndTheRightOneInAnyCaseOrSpacingDoes`; `VaultStepsTest` passes `setupWritesTheVaultOnlyWhenTheSavedKeyMatches`, `showingTheKeyAgainKeepsTheSameKey` and `saveAsFileOpensThePickerInDownloadsNotTheSyncFolder`. Not covered by a test, checked on the 9 Pro on 2026-12-12: the sensitive mark (the system clipboard preview showed dots), the clearing of the clipboard (paste in the check step gave nothing), the refusal of the sync folder, the picker opening in Downloads right after a folder pick, and the password keyboard on the passphrase and key fields.
+**Acceptance:** `CryptoTest` passes its three `recoveryKey…` tests; `SetupAndRulesTest` passes `aWrongKeyCommitsNothingAndTheRightOneInAnyCaseOrSpacingDoes`; `VaultStepsTest` passes `setupWritesTheVaultOnlyWhenTheSavedKeyMatches`, `showingTheKeyAgainKeepsTheSameKey`, `saveAsFileOpensThePickerInDownloadsNotTheSyncFolder` and `thePassphraseFieldTakesFocusOnlyOnceTheSheetHasSlidIn`. Not covered by a test, checked on the 9 Pro on 2026-12-12: the sensitive mark (the system clipboard preview showed dots), the clearing of the clipboard (paste in the check step gave nothing), the refusal of the sync folder, the picker opening in Downloads right after a folder pick, and the password keyboard on the passphrase and key fields. On the 6T (Android 11) the same day: the picker opening in Downloads, the password keyboard, paste in the check step giving nothing, and, with AliasVault on, its popup opening under the passphrase field once focus waited for the sheet, with Back closing it and no freeze. The 6T has no clipboard preview to show the mark, and the refusal of the sync folder was not reached there.
 
 **Since:** 2026-12-11 · owner · migrated
 
@@ -3000,7 +3000,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Evidence:** `AndroidKeystoreWrap` (`DeviceKeys.kt:33`), with `setUserAuthenticationRequired(false)` (`DeviceKeys.kt:51`); `DeviceKeyFile` (`DeviceKeys.kt:86`) and its `load()` (`DeviceKeys.kt:104-128`); the file, `DEVICE_KEY_FILE` (`AppContainer.kt:82`), in `noBackupFilesDir` (`AppContainer.kt:46`).
 
-**Acceptance:** `KeyVaultTest` passes `aSecondPhoneNeedsThePassphraseOnceThenOpensByItself`, `whenThePhonesKeyIsGoneThePassphraseIsAskedAgain`, `theKeyFileOpensOnlyTheVaultItWasSavedFor` and `aDamagedKeyFileMeansAskingAgainNotACrash`; `DeviceStateTest` passes, so R12 lists the key file.
+**Acceptance:** `KeyVaultTest` passes `aSecondPhoneNeedsThePassphraseOnceThenOpensByItself`, `whenThePhonesKeyIsGoneThePassphraseIsAskedAgain`, `theKeyFileOpensOnlyTheVaultItWasSavedFor` and `aDamagedKeyFileMeansAskingAgainNotACrash`; `DeviceStateTest` passes, so R12 lists the key file. Checked on the 6T on 2026-12-12 with a vault made on the 9 Pro: it asked to unlock, a wrong passphrase got its message, the recovery key and then the passphrase each opened it, and the next start did not ask.
 
 **Since:** 2026-12-11 · owner · migrated
 
@@ -3045,7 +3045,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Evidence:** `SecureWhile()` (`VaultSheets.kt:441-447`), and its call `SecureWhile(vaultShowing)` (`HomeScreen.kt:263`).
 
-**Acceptance:** none automated, since no test reads the window's flags: on a phone, a screenshot during setup is refused. Checked on the 9 Pro on 2026-12-12: the window was SECURE on every vault sheet and `screencap` failed there, while on home with the sheets closed the flag was gone and `screencap` worked.
+**Acceptance:** none automated, since no test reads the window's flags: on a phone, a screenshot during setup is refused. Checked on the 9 Pro on 2026-12-12: the window was SECURE on every vault sheet and `screencap` failed there, while on home with the sheets closed the flag was gone and `screencap` worked. The same on the 6T (Android 11), where a capture during setup came back empty rather than failing.
 
 **Since:** 2026-12-11 · owner · migrated
 
