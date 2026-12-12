@@ -1,0 +1,162 @@
+package com.hazia.amicorum.ui.screens.home
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import com.hazia.amicorum.data.CachedStore
+import com.hazia.amicorum.data.FakeFolder
+import com.hazia.amicorum.data.Records
+import com.hazia.amicorum.data.VaultSession
+import com.hazia.amicorum.data.crypto.DeviceKeyFile
+import com.hazia.amicorum.data.crypto.FakeDeviceWrap
+import com.hazia.amicorum.data.crypto.KeyVault
+import com.hazia.amicorum.data.crypto.Vault
+import com.hazia.amicorum.data.crypto.VaultFolder
+import com.hazia.amicorum.data.crypto.VaultState
+import com.hazia.amicorum.data.crypto.testKdf
+import com.hazia.amicorum.ui.sheets.setThemed
+import com.hazia.amicorum.ui.sheets.settle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The vault steps driven through their sheets (docs/setup-flow-2026-12-11.md). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class VaultStepsTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val disk = FakeFolder()
+    private lateinit var records: Records
+    private fun session(): VaultSession {
+        val folder = VaultFolder(disk)
+        records = Records(CachedStore(folder)).also { it.seedIfEmpty() }   // the starter tags, in memory as at cold start
+        return VaultSession(folder, KeyVault(disk, DeviceKeyFile(tmp.newFolder().resolve("k.json"), FakeDeviceWrap())) { testKdf() }, records, Dispatchers.Unconfined)
+    }
+
+    private fun show(vault: VaultSession) {
+        runBlocking { vault.refresh() }
+        compose.setThemed {
+            val state by vault.state.collectAsState()
+            var open by remember { mutableStateOf(true) }
+            VaultSteps(vault, state, open, onClosed = { open = false }, chooseFolder = {})
+        }
+        compose.settle()
+    }
+
+    private fun shownKey(): String {
+        val desc = compose.onNodeWithTag("vault-recovery-key").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+        return desc.removePrefix("Recovery key: ").filter { it.isLetterOrDigit() }
+    }
+
+    private fun choosePassphrase(p: String) {
+        compose.onNodeWithTag("vault-passphrase").performTextInput(p)
+        compose.onNodeWithTag("vault-passphrase-repeat").performTextInput(p)
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTagExists("vault-recovery-key") }
+    }
+
+    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagExists(tag: String) =
+        onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    @Test fun setupWritesTheVaultOnlyWhenTheSavedKeyMatches() {
+        val vault = session()
+        show(vault)
+        compose.onNodeWithTag("vault-passphrase").performTextInput("short one")
+        compose.onNodeWithText("Use at least 15 characters — 9 so far. A few words with spaces work well.").assertExists()
+        compose.onNodeWithText("Continue").assertIsNotEnabled()
+        compose.onNodeWithTag("vault-passphrase").performTextClearance()
+
+        choosePassphrase("blue kettle moss river")
+        val key = shownKey()
+        assertEquals(32, key.length)
+        assertTrue(disk.disk.isEmpty())
+
+        compose.onNodeWithTag("vault-key-continue").performClick()
+        compose.settle()
+        compose.onNodeWithTag("vault-check-field").performTextInput("0000 0000 0000 0000 0000 0000 0000 0000")
+        compose.onNodeWithTag("vault-check").performClick()
+        compose.settle()
+        compose.onNodeWithText("That isn’t the key shown on the last step. Check your saved copy, or go back and copy it again.").assertExists()
+        assertTrue(disk.disk.isEmpty())
+
+        compose.onNodeWithTag("vault-check-field").performTextClearance()
+        compose.onNodeWithTag("vault-check-field").performTextInput(key.lowercase())
+        compose.onNodeWithTag("vault-check").assertIsEnabled().performClick()
+        compose.waitUntil(5000) { vault.state.value is VaultState.Unlocked }
+        assertTrue(Vault.HEADER_PATH in disk.disk)
+        // The sheet leaves the screen at Unlocked; the data made before setup still reaches the folder.
+        compose.settle()
+        runBlocking { records.store.flushWrites() }
+        assertEquals("${disk.disk.keys}", 3, disk.disk.keys.count { it.startsWith("tags/") })
+    }
+
+    @Test fun showingTheKeyAgainKeepsTheSameKey() {
+        show(session())
+        choosePassphrase("blue kettle moss river")
+        val key = shownKey()
+        compose.onNodeWithTag("vault-key-continue").performClick()
+        compose.settle()
+        compose.onNodeWithTag("vault-show-again").performClick()
+        compose.settle()
+        assertEquals(key, shownKey())
+    }
+
+    @Test fun closingDuringSetupWritesNothing() {
+        val vault = session()
+        show(vault)
+        choosePassphrase("blue kettle moss river")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.settle()
+        assertTrue(disk.disk.isEmpty())
+        assertEquals(VaultState.NeedsSetup, runBlocking { vault.refresh() })
+    }
+
+    @Test fun aLockedFolderUnlocksWithItsPassphraseOrRecoveryKey() {
+        val made = KeyVault(disk, DeviceKeyFile(tmp.newFolder().resolve("other.json"), FakeDeviceWrap())) { testKdf() }
+            .setup("blue kettle moss river".toCharArray())
+        val vault = session()
+        show(vault)
+        compose.onNodeWithText("Unlock this folder").assertExists()
+        compose.onNodeWithTag("vault-unlock-passphrase").performTextInput("wrong passphrase here")
+        compose.onNodeWithTag("vault-unlock").performClick()
+        compose.settle()
+        compose.onNodeWithText("That passphrase doesn’t open this folder.").assertExists()
+        assertFalse(vault.state.value is VaultState.Unlocked)
+
+        compose.onNodeWithTag("vault-unlock-switch").performClick()
+        compose.settle()
+        compose.onNodeWithTag("vault-unlock-key").performTextInput(made.recoveryKey!!)
+        compose.onNodeWithTag("vault-unlock").performClick()
+        compose.waitUntil(5000) { vault.state.value is VaultState.Unlocked }
+    }
+
+    @Test fun aPlainFolderSaysWhyAndOffersAnother() {
+        disk.disk["friend_index.json"] = "[]"
+        show(session())
+        compose.onNodeWithText("This folder isn’t encrypted").assertExists()
+        compose.onNodeWithText("Choose another folder").assertExists()
+    }
+}

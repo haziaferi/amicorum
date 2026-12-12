@@ -9,6 +9,12 @@ import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.data.SafFolder
 import com.hazia.amicorum.data.StartResult
 import com.hazia.amicorum.data.SyncSession
+import com.hazia.amicorum.data.VaultSession
+import com.hazia.amicorum.data.crypto.AndroidKeystoreWrap
+import com.hazia.amicorum.data.crypto.DeviceKeyFile
+import com.hazia.amicorum.data.crypto.KeyVault
+import com.hazia.amicorum.data.crypto.VaultFolder
+import java.io.File
 import com.hazia.amicorum.reminders.CombinedEffects
 import com.hazia.amicorum.reminders.ReminderScheduler
 import com.hazia.amicorum.widget.WidgetPusher
@@ -33,15 +39,23 @@ class AppContainer private constructor(val appContext: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val syncFolder: SafFolder by lazy { SafFolder(appContext) }
-    val store: CachedStore by lazy { CachedStore(syncFolder) }
+    /** What the store reads and writes: [syncFolder] encrypted, and closed until the vault is open. */
+    val vaultFolder: VaultFolder by lazy { VaultFolder(syncFolder) }
+    val store: CachedStore by lazy { CachedStore(vaultFolder) }
+    val keyVault: KeyVault by lazy {
+        KeyVault(syncFolder, DeviceKeyFile(File(appContext.noBackupFilesDir, DEVICE_KEY_FILE), AndroidKeystoreWrap()))
+    }
+    val vault: VaultSession by lazy { VaultSession(vaultFolder, keyVault, records) }
     val records: Records by lazy { Records(store).also { it.effects = CombinedEffects(reminders, widgets) } }
     /** Takes [records] as a function: the two lazies refer to each other. */
     val reminders: ReminderScheduler by lazy { ReminderScheduler(appContext, { records }) }
     /** The widget summary and theme (SPEC §5); same shape as [reminders]. */
     val widgets: WidgetPusher by lazy { WidgetPusher(appContext, { records }, appScope) }
     val conflicts: Conflicts by lazy { Conflicts(store, records) }
-    val backup: Backup by lazy { Backup(store, records) { InstallTag.of(appContext) } }
-    val session: SyncSession by lazy { SyncSession(store, records, conflicts) }
+    val backup: Backup by lazy { Backup(store, records, vaultFolder::openCopy) { InstallTag.of(appContext) } }
+    val session: SyncSession by lazy {
+        SyncSession(store, records, conflicts, folderChanged = { vault.refresh() }, holdsUnopenedData = { vault.holdsUnopenedData })
+    }
 
     /**
      * The cold-start load, once per process (an activity recreated later finds it done). Await it
@@ -52,6 +66,10 @@ class AppContainer private constructor(val appContext: Context) {
      */
     val started: Deferred<StartResult> by lazy {
         appScope.async {
+            // The vault first: with no key the store loads nothing, and nothing is written.
+            try { vault.refresh() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                com.hazia.amicorum.data.logError("could not read the vault", e)
+            }
             session.start().also {
                 pushOnThemeChange(appScope, store, records)
                 if (!it.readOnly) appScope.launch { session.runScan() }
@@ -60,6 +78,9 @@ class AppContainer private constructor(val appContext: Context) {
     }
 
     companion object {
+        /** The one file of the app's own in no-backup storage (R12's table): the phone's sealed data key. */
+        const val DEVICE_KEY_FILE = "amicorum-device-key.json"
+
         @Volatile private var instance: AppContainer? = null
 
         fun from(context: Context): AppContainer =

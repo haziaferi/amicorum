@@ -1,6 +1,7 @@
 package com.hazia.amicorum.ui.screens.settings
 
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
@@ -93,9 +94,12 @@ class SettingsDeps(
     val platform: SettingsPlatform,
     val pickFolder: ActivityResultContract<Uri?, Uri?>,
     val takeGrant: (Uri?) -> PendingGrant,
-    /** The picked backup file's text, or null when it cannot be read. */
-    val readText: suspend (Uri) -> String?,
+    /** The picked backup file's text and name, or null when it cannot be read. */
+    val readText: suspend (Uri) -> PickedFile?,
 )
+
+/** A file the user picked: its [text], and its [name] when the provider gives one. */
+class PickedFile(val text: String, val name: String?)
 
 /** The Settings destination: wires [SettingsScreen] to the app's container. */
 @Composable
@@ -110,7 +114,14 @@ fun SettingsDestination(onBack: () -> Unit, onGoHome: () -> Unit) {
             takeGrant = c.syncFolder::takeGrant,
             readText = { uri ->
                 withContext(Dispatchers.IO) {
-                    runCatching { c.appContext.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+                    val resolver = c.appContext.contentResolver
+                    runCatching { resolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()?.let { text ->
+                        // The name opens an encrypted backup: it is sealed to backups/<name>.
+                        val name = runCatching {
+                            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        }.getOrNull()
+                        PickedFile(text, name)
+                    }
                 }
             },
         )
@@ -161,7 +172,10 @@ fun SettingsScreen(deps: SettingsDeps, onBack: () -> Unit, onGoHome: () -> Unit)
         scope.launch { actions.adoptPick { deps.takeGrant(uri) }; folder = records.store.fsStatus() }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) scope.launch { if (actions.importText(deps.readText(uri), ask)) onGoHome() }
+        if (uri != null) scope.launch {
+            val picked = deps.readText(uri)
+            if (actions.importText(picked?.text, ask, picked?.name)) onGoHome()
+        }
     }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

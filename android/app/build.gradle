@@ -158,6 +158,10 @@ dependencies {
 
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:$coroutinesVersion"
 
+    // Argon2id for the passphrase key (data/crypto/Kdf.kt). Only its lightweight API is called;
+    // it is never registered as a JCA provider, which would clash with Android's own "BC".
+    implementation "org.bouncycastle:bcprov-jdk18on:$bouncyCastleVersion"
+
     testImplementation "junit:junit:$junitVersion"
 
     // Palette screenshots (ui/theme): Robolectric renders, Roborazzi records and compares.

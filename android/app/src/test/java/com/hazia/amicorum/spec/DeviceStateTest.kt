@@ -13,12 +13,16 @@ import java.io.File
 internal object DeviceState {
     const val DEVICE_PREFS = "com/hazia/amicorum/DevicePrefs.kt"
 
+    /** R12's rows that are not preferences files, in table order. */
+    val OTHER_STORAGE = listOf("`cacheDir/shared/`", "`noBackupFilesDir/amicorum-device-key.json`")
+
     /** The one other storage each known file may use; anything else on this list is new storage. */
     private val storage = mapOf(
         "cacheDir" to setOf("com/hazia/amicorum/integrations/ShareIntents.kt"),
         "DataStore" to setOf("com/hazia/amicorum/widget/FriendSummaryState.kt"),
         // getLocation()'s path, which Glance requires and may delete; nothing reads or writes it.
-        "noBackupFilesDir" to setOf("com/hazia/amicorum/widget/FriendSummaryState.kt"),
+        // AppContainer: the phone's sealed copy of the vault's data key (DeviceKeyFile).
+        "noBackupFilesDir" to setOf("com/hazia/amicorum/widget/FriendSummaryState.kt", "com/hazia/amicorum/AppContainer.kt"),
     ) + listOf(
         "filesDir", "getExternalFilesDir", "CacheDir", "dataDir", "openFileOutput", "openFileInput", "getDir(", "dataStore",
         "getDatabasePath", "openOrCreateDatabase", "SQLiteOpenHelper", "RoomDatabase",
@@ -68,7 +72,7 @@ internal object DeviceState {
         val listed = rows.filter { it.endsWith(" preferences") }.map { it.removeSuffix(" preferences").trim('`') }
         if (listed.sorted() != names.values.sorted()) problems += "SPEC.md R12 lists preferences $listed, the code opens ${names.values.sorted()}"
         val others = rows.filterNot { it.endsWith(" preferences") }
-        if (others != listOf("`cacheDir/shared/`")) problems += "SPEC.md R12 lists other storage $others, the code keeps [`cacheDir/shared/`]"
+        if (others != OTHER_STORAGE) problems += "SPEC.md R12 lists other storage $others, the code keeps $OTHER_STORAGE"
         return problems
     }
 }

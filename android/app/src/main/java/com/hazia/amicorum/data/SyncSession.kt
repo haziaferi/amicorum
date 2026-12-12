@@ -41,6 +41,13 @@ class SyncSession(
     val store: CachedStore,
     val records: Records,
     val conflicts: Conflicts,
+    /** Runs whenever the folder in use changes (a pick taken or reverted): the vault check. */
+    private val folderChanged: suspend () -> Unit = {},
+    /**
+     * True while the folder holds data this phone has not opened (VaultSession.holdsUnopenedData):
+     * cold start and pull-to-refresh then leave reminders and widgets as they were.
+     */
+    private val holdsUnopenedData: () -> Boolean = { false },
 ) {
     private val _pending = MutableStateFlow<List<PendingConflict>>(emptyList())
     /** Record conflicts waiting for the user: the home banner, the Settings row, the resolution sheet. */
@@ -64,14 +71,18 @@ class SyncSession(
         }
         records.seedIfEmpty()
         if (loadFailed) return StartResult(readOnly = true)
-        records.pushWidgets()
-        records.rescheduleReminders()
+        if (!holdsUnopenedData()) {
+            records.pushWidgets()
+            records.rescheduleReminders()
+        }
         return StartResult(readOnly = false)
     }
 
     /** Pull-to-refresh: waits for in-flight writes, reloads, re-pushes, then scans. */
     suspend fun refreshFromDisk(): RefreshResult {
-        if (store.writesBlocked) return RefreshResult.Skipped
+        // A vault this phone has not opened reads as empty: reloading would empty the cache, and
+        // pushing would cancel every alarm and blank the widgets.
+        if (store.writesBlocked || holdsUnopenedData()) return RefreshResult.Skipped
         store.flushWrites()
         try { store.load() } catch (e: CancellationException) { throw e } catch (e: Exception) {
             logError("refresh failed", e)
@@ -114,9 +125,12 @@ class SyncSession(
     suspend fun adoptPick(grant: () -> PendingGrant): PickResult {
         val pending = try { grant() } catch (e: FolderException) { return PickResult.NotChosen }
         try {
+            // A new folder is a new vault: closed until it is opened here or by a setup or unlock step.
+            folderChanged()
             records.adoptPickedFolder()
         } catch (e: Exception) {
             pending.revert()
+            try { folderChanged() } catch (e2: Exception) { if (e2 is CancellationException) throw e2; logError("vault check after revert failed", e2) }
             if (e is CancellationException) throw e
             logError("could not adopt the new sync folder", e)
             return PickResult.Failed(readOnly = store.writesBlocked)

@@ -1,5 +1,6 @@
 package com.hazia.amicorum.data
 
+import com.hazia.amicorum.data.crypto.FileCipher
 import com.hazia.amicorum.domain.BACKUP_VERSION
 import com.hazia.amicorum.domain.localDateISO
 import com.hazia.amicorum.domain.validateBackupData
@@ -41,13 +42,31 @@ sealed interface ImportCheck {
     data object Corrupt : ImportCheck
     /** "Could not read that file". */
     data object Unreadable : ImportCheck
+    /**
+     * An encrypted backup that does not open: another vault's, or renamed past recognition, or
+     * the vault is locked. "This backup is locked with another folder’s key, or its file was
+     * renamed — nothing was imported".
+     */
+    data object Encrypted : ImportCheck
 }
 
 @OptIn(ExperimentalSerializationApi::class)
 private val BackupJson = Json { prettyPrint = true; prettyPrintIndent = "  " } // JSON.stringify(data, null, 2)
 
-/** [installTag] is this install's [InstallTag], read when a backup is named. */
-class Backup(private val store: CachedStore, private val records: Records, private val installTag: () -> String) {
+/** "name (1).json" → "name.json": the copy suffix a picker or a download adds. */
+private val RENAMED_COPY = Regex("""^(.*?) ?\(\d+\)(\.[^.]+)?$""")
+
+/**
+ * [installTag] is this install's [InstallTag], read when a backup is named. [openCopy] opens a
+ * file copied out of the encrypted sync folder ([com.hazia.amicorum.data.crypto.VaultFolder.openCopy]):
+ * an export goes through the store, so the backup in `backups/` is encrypted like every record.
+ */
+class Backup(
+    private val store: CachedStore,
+    private val records: Records,
+    private val openCopy: (path: String, stored: String) -> String? = { _, _ -> null },
+    private val installTag: () -> String,
+) {
 
     /**
      * Serialises the cache into a flat object mapping storage key to the stringified record — a
@@ -77,7 +96,12 @@ class Backup(private val store: CachedStore, private val records: Records, priva
     }
 
     /** Checks a backup file's text; nothing is touched. One fault rejects the whole file. */
-    fun parse(text: String): ImportCheck {
+    fun parse(stored: String, fileName: String? = null): ImportCheck {
+        val text = if (stored.trimStart().startsWith(FileCipher.MAGIC)) {
+            // Sealed to its path, backups/<name>; a picker or a download may have added " (1)".
+            val names = listOfNotNull(fileName, fileName?.replace(RENAMED_COPY, "$1$2")).distinct()
+            names.firstNotNullOfOrNull { openCopy("backups/$it", stored.trim()) } ?: return ImportCheck.Encrypted
+        } else stored
         val data = try { parseJson(text) } catch (e: Exception) { return ImportCheck.Unreadable } as? JsonObject
             ?: return ImportCheck.Unreadable
         val version = (data["version"] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content?.trim()?.toDoubleOrNull()
