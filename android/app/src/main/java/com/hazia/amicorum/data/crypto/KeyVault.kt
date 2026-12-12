@@ -53,8 +53,15 @@ class KeyVault(
         val recoveryKey: String get() = checkNotNull(created.recoveryKey)
         val vaultId: String get() = created.header.vaultId
 
-        /** Zeroes the data key of a setup that will not be committed. */
-        fun discard() = created.key.destroy()
+        /** Set once [commit] has checked the key: from then on the data key is the vault's. */
+        @Volatile internal var committed = false
+
+        /**
+         * Zeroes the data key of a setup that will not be committed. Does nothing once [commit]
+         * has started writing: a sheet closed during "Check and finish" must not destroy the
+         * key the new vault and the open folder use.
+         */
+        fun discard() { synchronized(this) { if (!committed) created.key.destroy() } }
     }
 
     fun open(): VaultState {
@@ -98,6 +105,10 @@ class KeyVault(
     fun commit(pending: Pending, enteredKey: String): VaultState.Unlocked {
         Vault.unlockWithRecoveryKey(pending.created.header, enteredKey).destroy()
         check(open() == VaultState.NeedsSetup) { "the folder already holds a vault or app data" }
+        synchronized(pending) {
+            check(!pending.created.key.isDestroyed()) { "the setup was closed" }
+            pending.committed = true
+        }
         return write(pending.created)
     }
 

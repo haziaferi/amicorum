@@ -43,6 +43,11 @@ class SyncSession(
     val conflicts: Conflicts,
     /** Runs whenever the folder in use changes (a pick taken or reverted): the vault check. */
     private val folderChanged: suspend () -> Unit = {},
+    /**
+     * True while the folder holds data this phone has not opened (VaultSession.holdsUnopenedData):
+     * cold start and pull-to-refresh then leave reminders and widgets as they were.
+     */
+    private val holdsUnopenedData: () -> Boolean = { false },
 ) {
     private val _pending = MutableStateFlow<List<PendingConflict>>(emptyList())
     /** Record conflicts waiting for the user: the home banner, the Settings row, the resolution sheet. */
@@ -66,14 +71,18 @@ class SyncSession(
         }
         records.seedIfEmpty()
         if (loadFailed) return StartResult(readOnly = true)
-        records.pushWidgets()
-        records.rescheduleReminders()
+        if (!holdsUnopenedData()) {
+            records.pushWidgets()
+            records.rescheduleReminders()
+        }
         return StartResult(readOnly = false)
     }
 
     /** Pull-to-refresh: waits for in-flight writes, reloads, re-pushes, then scans. */
     suspend fun refreshFromDisk(): RefreshResult {
-        if (store.writesBlocked) return RefreshResult.Skipped
+        // A vault this phone has not opened reads as empty: reloading would empty the cache, and
+        // pushing would cancel every alarm and blank the widgets.
+        if (store.writesBlocked || holdsUnopenedData()) return RefreshResult.Skipped
         store.flushWrites()
         try { store.load() } catch (e: CancellationException) { throw e } catch (e: Exception) {
             logError("refresh failed", e)

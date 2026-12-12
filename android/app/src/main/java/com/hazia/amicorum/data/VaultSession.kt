@@ -27,7 +27,22 @@ class VaultSession(
     private val _state = MutableStateFlow<VaultState>(VaultState.NoFolder)
     val state: StateFlow<VaultState> = _state.asStateFlow()
 
-    /** Reads the folder again (cold start, a new pick, "Try again"). */
+    /**
+     * True while the picked folder holds data this phone cannot open yet (locked, unavailable,
+     * header missing or unknown, plain data). The store then sees an empty folder, so cold start
+     * and pull-to-refresh must not rebuild reminders or widgets from it: that would cancel every
+     * alarm and blank every widget until the vault opens.
+     */
+    val holdsUnopenedData: Boolean
+        get() = when (_state.value) {
+            is VaultState.Unlocked, VaultState.NoFolder, VaultState.NeedsSetup -> false
+            else -> true
+        }
+
+    /**
+     * Reads the folder again, as cold start and a new pick do; they load the data themselves.
+     * Only opens or closes [folder] to match.
+     */
     suspend fun refresh(): VaultState {
         val s = withContext(io) { vault.open() }
         if (s is VaultState.Unlocked) folder.openWith(s.key) else folder.close()
@@ -35,26 +50,47 @@ class VaultSession(
         return s
     }
 
+    /**
+     * "Try again" on a folder that could not be read: as [refresh], and when that opens a vault
+     * that was closed, its data is loaded as an unlock does. Without it the store kept the empty
+     * cache of the failed start and its next save wrote that over the folder's real index.
+     */
+    suspend fun retry(): VaultState = withContext(NonCancellable) {
+        val wasOpen = folder.isOpen
+        val s = withContext(io) { vault.open() }
+        if (s is VaultState.Unlocked && !wasOpen) opened(s)
+        else {
+            if (s is VaultState.Unlocked) folder.openWith(s.key) else folder.close()
+            _state.value = s
+        }
+        s
+    }
+
     /** Runs Argon2id; nothing is written. */
     suspend fun prepare(passphrase: CharArray): KeyVault.Pending = withContext(io) { vault.prepare(passphrase) }
 
-    /** Throws WrongSecretException (nothing written) when [enteredKey] is not the pending vault's key. */
+    /**
+     * Throws WrongSecretException (nothing written) when [enteredKey] is not the pending vault's
+     * key. Not cancellable, from the key check to the state change: a sheet closed during
+     * "Check and finish" must not leave a header written and the folder closed.
+     */
     suspend fun commit(pending: KeyVault.Pending, enteredKey: String) =
-        opened(withContext(io) { vault.commit(pending, enteredKey) })
+        withContext(NonCancellable) { opened(withContext(io) { vault.commit(pending, enteredKey) }) }
 
-    /** Throws WrongSecretException. */
+    /** Throws WrongSecretException. Not cancellable, as [commit]. */
     suspend fun unlockWithPassphrase(header: VaultHeader, passphrase: CharArray) =
-        opened(withContext(io) { vault.unlockWithPassphrase(header, passphrase) })
+        withContext(NonCancellable) { opened(withContext(io) { vault.unlockWithPassphrase(header, passphrase) }) }
 
-    /** Throws WrongSecretException. */
+    /** Throws WrongSecretException. Not cancellable, as [commit]. */
     suspend fun unlockWithRecoveryKey(header: VaultHeader, recoveryKey: String) =
-        opened(withContext(io) { vault.unlockWithRecoveryKey(header, recoveryKey) })
+        withContext(NonCancellable) { opened(withContext(io) { vault.unlockWithRecoveryKey(header, recoveryKey) }) }
 
     /**
-     * Not cancellable: the caller is a sheet that leaves the screen as soon as the state reads
-     * Unlocked, and cancelling the adoption there would leave the starter tags and anything made
-     * before setup out of the folder. The state changes last, once the data is in. A failed load
-     * is not this step's error: it leaves the store read-only, which home shows as its banner.
+     * Opens the folder and adopts it as a fresh pick. The callers are sheets that leave the
+     * screen as soon as the state reads Unlocked, so the work runs outside their cancellation,
+     * and the state changes last, once the data is in. When the adoption fails the store is made
+     * read-only (home shows its banner): its cache is what was in memory before the unlock, and
+     * the next save would write that over the folder's real index.
      */
     private suspend fun opened(s: VaultState.Unlocked) = withContext(NonCancellable) {
         folder.openWith(s.key)
@@ -64,6 +100,7 @@ class VaultSession(
             records.rescheduleReminders()
         } catch (e: Exception) {
             logError("could not adopt the unlocked folder", e)
+            records.store.blockWrites()
         }
         _state.value = s
     }

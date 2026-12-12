@@ -126,6 +126,8 @@ class HomeDeps(
     val runOnboarding: Boolean = true,
     /** The vault steps; null in tests that are not about them. */
     val vault: VaultSession? = null,
+    /** True for a document in the sync folder (SafFolder.holds): where the recovery key may not go. */
+    val inSyncFolder: (Uri) -> Boolean = { false },
 )
 
 /** Where home's buttons go. */
@@ -149,6 +151,7 @@ fun HomeDestination(navController: NavHostController) {
             pickFolder = c.syncFolder.pickContract(),
             adoptPick = { uri -> actions.adoptPick { c.syncFolder.takeGrant(uri) } },
             vault = c.vault,
+            inSyncFolder = c.syncFolder::holds,
         )
     }
     val nav = remember(navController) {
@@ -364,7 +367,9 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
     logFor?.let { id -> LogDateSheet(records, id, onDismiss = { logFor = null }, today = { deps.now().toLocalDate() }) }
     if (conflictsOpen) SyncConflictsSheet(deps.session, ask, onDismiss = { conflictsOpen = false })
     // Keyed: each step is a sheet of its own, not the last one's composition (and its closing state) reused.
-    deps.vault?.let { v -> VaultSteps(v, vaultState, vaultOpen, onClosed = { vaultOpen = false }, chooseFolder = { folderLauncher.launch(null) }) }
+    deps.vault?.let { v ->
+        VaultSteps(v, vaultState, vaultOpen, onClosed = { vaultOpen = false }, chooseFolder = { folderLauncher.launch(null) }, inSyncFolder = deps.inSyncFolder)
+    }
     // The other first-run steps wait behind the vault steps.
     if (!vaultShowing) onboarding.current?.let { step -> key(step) { OnboardingSheet(step, onPrimary = runStep, onDismiss = onboarding::dismiss) } }
     AskHost(ask)

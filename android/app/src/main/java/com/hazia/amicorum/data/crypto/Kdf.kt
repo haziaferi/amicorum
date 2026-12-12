@@ -36,6 +36,16 @@ object Kdf {
     const val DEFAULT_PARALLELISM = 1
     private const val SALT_BYTES = 16
 
+    /**
+     * Settings a header may carry. The header is plain text in a shared folder, so a damaged or
+     * hostile one could ask for gigabytes (an OutOfMemoryError on every unlock) or endless passes
+     * (an unlock that never ends). Out of range reads as a header this build does not know.
+     * 256 MiB is four times the default; tests use 256 KiB and 1 pass.
+     */
+    fun withinLimits(p: KdfParams): Boolean =
+        p.alg == KdfParams.ARGON2ID && p.parallelism in 1..4 && p.iterations in 1..10 &&
+            p.memoryKiB in (8 * p.parallelism)..(256 * 1024) && unb64(p.salt)?.size in 8..64
+
     fun newParams(
         memoryKiB: Int = DEFAULT_MEMORY_KIB,
         iterations: Int = DEFAULT_ITERATIONS,

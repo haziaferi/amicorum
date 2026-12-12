@@ -4,7 +4,9 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import android.os.PersistableBundle
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -80,7 +82,14 @@ fun VaultState.needsOwner(): Boolean = this !is VaultState.Unlocked && this != V
  * through [onClosed] (the home banner can set it true again). [chooseFolder] opens the folder picker.
  */
 @Composable
-fun VaultSteps(vault: VaultSession, state: VaultState, open: Boolean, onClosed: () -> Unit, chooseFolder: () -> Unit) {
+fun VaultSteps(
+    vault: VaultSession,
+    state: VaultState,
+    open: Boolean,
+    onClosed: () -> Unit,
+    chooseFolder: () -> Unit,
+    inSyncFolder: (Uri) -> Boolean = { false },
+) {
     var step by remember(state) { mutableStateOf(firstStep(state)) }
     val current = step.takeIf { open && state.needsOwner() } ?: return
     val scope = rememberCoroutineScope()
@@ -96,6 +105,12 @@ fun VaultSteps(vault: VaultSession, state: VaultState, open: Boolean, onClosed: 
     val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         val key = (step as? VaultStep.Key)?.pending?.recoveryKey ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
+        if (inSyncFolder(uri)) {
+            // The picker made an empty file there; the key never goes in it.
+            try { DocumentsContract.deleteDocument(context.contentResolver, uri) } catch (_: Exception) { /* already gone */ }
+            Toaster.show("Not in the sync folder — the key would sync next to your data. Pick another place.")
+            return@rememberLauncherForActivityResult
+        }
         try {
             context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(recoveryFileText(key).toByteArray(Charsets.UTF_8)) }
             Toaster.show("Recovery key saved")
@@ -129,6 +144,8 @@ fun VaultSteps(vault: VaultSession, state: VaultState, open: Boolean, onClosed: 
             onShowAgain = { step = VaultStep.Key(current.pending) },
             onCheck = { entered ->
                 vault.commit(current.pending, entered)
+                // "Show the key again" can copy it a second time; nothing clears that copy otherwise.
+                clearIfOurs(context, current.pending.recoveryKey)
                 Toaster.show("Done — your data in this folder is encrypted")
                 onClosed()
             },
@@ -149,7 +166,7 @@ fun VaultSteps(vault: VaultSession, state: VaultState, open: Boolean, onClosed: 
         is VaultStep.Info -> FolderStateSheet(
             state = current.state,
             onDismiss = ::close,
-            onRetry = { scope.launch { vault.refresh() } },
+            onRetry = { scope.launch { vault.retry() } },
             onChooseFolder = { close(); chooseFolder() },
         )
     }
@@ -321,7 +338,7 @@ private fun CheckKeySheet(onDismiss: () -> Unit, onShowAgain: () -> Unit, onChec
             singleLine = true,
             isError = error != null,
             textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             supportingText = { Text(error ?: "Spaces, dashes and small letters don’t matter.") },
         )
@@ -353,7 +370,7 @@ private fun UnlockSheet(onDismiss: () -> Unit, onPassphrase: suspend (CharArray)
                 modifier = Modifier.fillMaxWidth().testTag("vault-unlock-key"),
                 label = { Text("Recovery key") }, singleLine = true, isError = error != null,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 supportingText = error?.let { { Text(it) } },
             )

@@ -43,6 +43,22 @@ class SafFolder(private val context: Context) : FolderFs {
 
     private fun prefs() = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /**
+     * True when [doc] (a document a picker returned) is the picked folder or inside it. The
+     * recovery-key file must not land here: it would sync next to the data it opens.
+     */
+    fun holds(doc: Uri): Boolean {
+        val tree = prefs().getString(KEY_TREE_URI, null)?.toUri() ?: return false
+        if (tree.authority != doc.authority) return false
+        return try {
+            val root = DocumentsContract.getTreeDocumentId(tree)
+            val id = DocumentsContract.getDocumentId(doc)
+            id == root || id.startsWith("$root/")
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
+
     // Null if nothing's chosen yet, or if a previously granted permission was revoked
     // (reinstall, system reclaiming a grant under storage pressure): the user picks again.
     // Re-checked on every call, not cached, since a grant can die mid-session.

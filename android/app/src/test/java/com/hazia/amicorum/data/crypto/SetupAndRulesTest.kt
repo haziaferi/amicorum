@@ -64,6 +64,34 @@ class SetupAndRulesTest {
         try { vault().prepare("a long enough passphrase".toCharArray()); fail() } catch (_: IllegalStateException) {}
     }
 
+    @Test fun discardingAfterCommitKeepsTheVaultsKey() {
+        val v = vault()
+        val pending = v.prepare("a long enough passphrase".toCharArray())
+        val state = v.commit(pending, pending.recoveryKey)
+        pending.discard()   // a sheet closed while the commit ran
+        val vf = VaultFolder(folder).apply { openWith(state.key) }
+        vf.writeFile("friends/a.json", "{}")
+        assertEquals("{}", vf.readFile("friends/a.json"))
+    }
+
+    @Test fun aDiscardedSetupCannotBeCommitted() {
+        val v = vault()
+        val pending = v.prepare("a long enough passphrase".toCharArray())
+        val key = pending.recoveryKey
+        pending.discard()
+        try { v.commit(pending, key); fail("committed a destroyed key") } catch (_: IllegalStateException) {}
+        assertEquals(VaultState.NeedsSetup, v.open())
+    }
+
+    @Test fun aHeaderAskingForAnUnboundedKeyDerivationReadsAsUnknown() {
+        vault().setup("a long enough passphrase".toCharArray())
+        val good = folder.disk.getValue(Vault.HEADER_PATH)
+        for ((field, value) in listOf("memoryKiB" to "2000000000", "iterations" to "100000", "parallelism" to "64", "memoryKiB" to "0")) {
+            folder.disk[Vault.HEADER_PATH] = good.replace(Regex("\"$field\":\\d+"), "\"$field\":$value")
+            assertEquals("$field=$value", VaultState.UnknownHeader, vault().open())
+        }
+    }
+
     // ── passphrase rules ─────────────────────────────────────────────────────
 
     private fun problem(s: String, repeat: String? = null) = PassphraseRules.check(s.toCharArray(), repeat?.toCharArray())

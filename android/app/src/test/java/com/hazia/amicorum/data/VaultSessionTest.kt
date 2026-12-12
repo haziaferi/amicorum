@@ -10,6 +10,7 @@ import com.hazia.amicorum.data.crypto.VaultState
 import com.hazia.amicorum.data.crypto.testKdf
 import com.hazia.amicorum.domain.Friend
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,15 +25,36 @@ class VaultSessionTest {
 
     private val disk = FakeFolder()
 
-    /** One install of the app on one phone, as AppContainer wires it. */
-    private inner class Install {
+    /** A phone: its device-key file and its Keystore. Pass the same one to start that phone again. */
+    private inner class Phone(val keyFile: java.io.File = tmp.newFolder().resolve("k.json"), val wrap: FakeDeviceWrap = FakeDeviceWrap())
+
+    /** One start of the app on [phone], as AppContainer wires it. */
+    private inner class Install(
+        val phone: Phone = Phone(),
+        io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
+    ) {
         val folder = VaultFolder(disk)
         val store = CachedStore(folder)
-        val records = Records(store)
-        val session = SyncSession(store, records, Conflicts(store, records), folderChanged = { vault.refresh() })
-        val vault = VaultSession(folder, KeyVault(disk, DeviceKeyFile(tmp.newFolder().resolve("k.json"), FakeDeviceWrap())) { testKdf() }, records, Dispatchers.Unconfined)
+        val records = Records(store).also { it.effects = effects }
+        val session = SyncSession(store, records, Conflicts(store, records), folderChanged = { vault.refresh() }, holdsUnopenedData = { vault.holdsUnopenedData })
+        val vault = VaultSession(folder, KeyVault(disk, DeviceKeyFile(phone.keyFile, phone.wrap)) { testKdf() }, records, io)
+        val backup = Backup(store, records, folder::openCopy) { "t1" }
 
         suspend fun coldStart() { vault.refresh(); session.start() }
+
+        suspend fun setUp(): String {
+            val pending = vault.prepare("blue kettle moss river".toCharArray())
+            vault.commit(pending, pending.recoveryKey)
+            store.flushWrites()
+            return pending.recoveryKey
+        }
+    }
+
+    /** How many times reminders were rebuilt; a rebuild from an empty cache cancels every alarm. */
+    private var reschedules = 0
+    private val effects = object : DataEffects {
+        override fun pushWidgets() {}
+        override fun rescheduleReminders() { reschedules++ }
     }
 
     private fun plainTextOnDisk(): List<String> = disk.disk.filter { (path, text) -> path != Vault.HEADER_PATH && !text.startsWith(FileCipher.MAGIC) }.keys.toList()
@@ -105,5 +127,90 @@ class VaultSessionTest {
         assertEquals(VaultState.PlainData, phone.vault.state.value)
         assertFalse(phone.folder.isOpen)
         assertEquals("[]", disk.disk["friend_index.json"])   // nothing written over it
+    }
+
+    // ── gaps found in review ────────────────────────────────────
+
+    @Test fun tryAgainAfterAnUnreadableStartLoadsTheFolderBeforeAnythingIsSaved() = runBlocking {
+        val phone = Install()
+        phone.coldStart()
+        phone.records.saveFriend(Friend(id = "ana1", name = "Ana"))
+        phone.records.saveFriend(Friend(id = "ben1", name = "Ben"))
+        phone.setUp()
+
+        // The same phone starts while the folder cannot be read, then it comes back.
+        disk.rootGone = true
+        val again = Install(phone.phone)
+        again.coldStart()
+        assertTrue(again.vault.state.value is VaultState.Unavailable)
+        disk.rootGone = false
+        assertTrue(again.vault.retry() is VaultState.Unlocked)
+        assertEquals(setOf("Ana", "Ben"), again.records.activeFriends().map { it.name }.toSet())
+
+        again.records.saveFriend(Friend(id = "cy1", name = "Cy"))
+        again.store.flushWrites()
+        val later = Install(phone.phone)
+        later.coldStart()
+        assertEquals(setOf("Ana", "Ben", "Cy"), later.records.activeFriends().map { it.name }.toSet())
+    }
+
+    @Test fun aVaultThisPhoneHasNotOpenedLeavesRemindersAndTheCacheAlone() = runBlocking {
+        Install().apply { coldStart(); records.saveFriend(Friend(id = "ana1", name = "Ana")); setUp() }
+        val other = Install()
+        reschedules = 0
+        other.coldStart()
+        assertTrue(other.vault.state.value is VaultState.NeedsSecret)
+        assertEquals("cold start rebuilt reminders from an empty folder", 0, reschedules)
+        assertEquals(RefreshResult.Skipped, other.session.refreshFromDisk())
+        assertEquals(0, reschedules)
+    }
+
+    @Test fun aFailedLoadAfterUnlockLeavesTheStoreReadOnly() = runBlocking {
+        Install().apply { coldStart(); records.saveFriend(Friend(id = "ana1", name = "Ana")); setUp() }
+        val other = Install()
+        other.coldStart()
+        val header = (other.vault.state.value as VaultState.NeedsSecret).header
+        disk.readFileFaults["friend_index.json"] = FolderError.READ_FAILED
+        other.vault.unlockWithPassphrase(header, "blue kettle moss river".toCharArray())
+        assertTrue(other.vault.state.value is VaultState.Unlocked)
+        assertTrue("its pre-unlock cache could be written over the index", other.store.writesBlocked)
+    }
+
+    @Test fun closingTheSheetDuringCheckAndFinishStillOpensTheVault() = runBlocking {
+        val phone = Install(io = Dispatchers.IO)
+        phone.coldStart()
+        val pending = phone.vault.prepare("blue kettle moss river".toCharArray())
+        val writing = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        disk.beforeWrite = { path -> if (path == Vault.HEADER_PATH) { writing.countDown(); release.await() } }
+        val job = kotlinx.coroutines.CoroutineScope(Dispatchers.Default).launch { phone.vault.commit(pending, pending.recoveryKey) }
+        assertTrue(writing.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        job.cancel()          // the sheet leaves the screen
+        pending.discard()     // and its close() discards the setup
+        release.countDown()
+        job.join()
+        disk.beforeWrite = {}
+        phone.store.flushWrites()
+
+        assertTrue(phone.vault.state.value is VaultState.Unlocked)
+        assertEquals(3, disk.disk.keys.count { it.startsWith("tags/") })
+        assertEquals(emptyList<String>(), plainTextOnDisk())
+        assertTrue(Install(phone.phone).vault.refresh() is VaultState.Unlocked)
+    }
+
+    @Test fun anEncryptedBackupImportsUnderItsNameOrACopySuffix() = runBlocking {
+        val phone = Install()
+        phone.coldStart()
+        phone.records.saveFriend(Friend(id = "ana1", name = "Ana"))
+        phone.setUp()
+        val saved = phone.backup.export() as ExportResult.Saved
+        val stored = disk.disk.getValue("backups/${saved.fileName}")
+        assertTrue(stored.startsWith(FileCipher.MAGIC))
+
+        assertTrue(phone.backup.parse(stored, saved.fileName) is ImportCheck.Ready)
+        assertTrue(phone.backup.parse(stored, saved.fileName.replace(".json", " (1).json")) is ImportCheck.Ready)
+        assertEquals(ImportCheck.Encrypted, phone.backup.parse(stored, "other.json"))
+        assertEquals(ImportCheck.Encrypted, phone.backup.parse(stored, null))
+        assertEquals(ImportCheck.Encrypted, Install().backup.parse(stored, saved.fileName))   // locked
     }
 }

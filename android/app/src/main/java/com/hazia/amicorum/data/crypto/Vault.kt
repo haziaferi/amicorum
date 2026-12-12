@@ -86,7 +86,8 @@ object Vault {
     /** Null for text that is not a vault header this build understands. */
     fun decode(text: String): VaultHeader? =
         try {
-            json.decodeFromString(VaultHeader.serializer(), text).takeIf { it.format == VaultHeader.FORMAT && it.version == 1 }
+            json.decodeFromString(VaultHeader.serializer(), text)
+                .takeIf { it.format == VaultHeader.FORMAT && it.version == 1 && Kdf.withinLimits(it.kdf) }
         } catch (_: IllegalArgumentException) {
             null
         }

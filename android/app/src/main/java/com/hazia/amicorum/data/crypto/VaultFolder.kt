@@ -14,12 +14,20 @@ import com.hazia.amicorum.data.FolderStatus
  */
 class VaultFolder(private val inner: FolderFs) : FolderFs {
     @Volatile private var open: EncryptingFolder? = null
+    @Volatile private var key: DataKey? = null
 
     val isOpen: Boolean get() = open != null
 
-    fun openWith(key: DataKey) { open = EncryptingFolder(inner, key) }
+    fun openWith(key: DataKey) { this.key = key; open = EncryptingFolder(inner, key) }
 
-    fun close() { open = null }
+    fun close() { open = null; key = null }
+
+    /**
+     * The text of a file of this folder's that was copied out of it (a backup picked for import):
+     * [stored] opened as the file it was written as, [path]. Null when the vault is closed or the
+     * file is not this vault's file at that path.
+     */
+    fun openCopy(path: String, stored: String): String? = key?.let { FileCipher.open(it, path, stored) }
 
     private fun data(): FolderFs = open ?: throw FolderException(FolderError.NO_FOLDER_SELECTED, "the vault is not open")
 

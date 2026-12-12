@@ -587,7 +587,7 @@ to the folder, failing with the codes in `FolderError` (`FolderFs.kt:11`). Every
 `load()` (`CachedStore.kt:218`) runs once per process in `start()` (`SyncSession.kt:59`), which
 `AppContainer.started` launches (`AppContainer.kt:53-60`) and the first render awaits, behind the
 splash on API 31+ (`MainActivity.kt:53-55`). It runs again on pull-to-refresh, after
-`flushWrites()` (`refreshFromDisk()`, `SyncSession.kt:73-76`), and when a picked folder already
+`flushWrites()` (`refreshFromDisk()`, `SyncSession.kt:81-86`), and when a picked folder already
 holds data. It reads the three index files and settings, then reads every record by exact name
 from its index in one batch: `fsReadMany()` (`CachedStore.kt:130`) sends up to `READ_BATCH = 100`
 paths (`CachedStore.kt:295`) per `readFiles()` call, which lists each directory once per call
@@ -606,7 +606,7 @@ listing (`listRecordIds()`, `CachedStore.kt:194`) and written back (`hydrateInde
 touches the friend index at all — writing `[]` there would replace a real index whose read had
 failed.
 
-When the cold-start load throws, `start()` calls `blockWrites()` (`SyncSession.kt:60-64`) and
+When the cold-start load throws, `start()` calls `blockWrites()` (`SyncSession.kt:65-69`) and
 the session becomes read-only (invariant I6): `readOnly` (`CachedStore.kt:55`) makes
 `persistKey()` and `deleteKey()` return before touching the folder (`CachedStore.kt:145`,
 `CachedStore.kt:167`). Edits still reach the cache, so the screen reflects them, but none is
@@ -650,10 +650,10 @@ exported into every later backup and made it unimportable. `listFriends()` (`Rec
 still granted but no longer exists (moved, deleted, storage unmounted) once read as "no folder":
 every read was `NO_FOLDER_SELECTED`, the load succeeded with nothing in it, and home and the
 widgets showed nobody. Worse, if the folder came back during that session, the first edit could
-write a partial index over the real one. `currentRoot()` (`SafFolder.kt:54-63`) therefore throws
+write a partial index over the real one. `currentRoot()` (`SafFolder.kt:70-79`) therefore throws
 `FOLDER_UNAVAILABLE` (`FolderFs.kt:18`) when the grant is held but the root is missing, not a
 directory, or not writable. `readFileStrict()` does not count that as absent, so the load throws
-and the session is read-only as above. `status()` (`SafFolder.kt:68-69`) still answers, with
+and the session is read-only as above. `status()` (`SafFolder.kt:84-85`) still answers, with
 `granted = false`, but the read-only banner takes the choose-a-folder banner's place, and
 onboarding is skipped: the settings were not read, so every step would look unseen, and nothing
 it marks could be saved. Moving the folder back and restarting the app recovers everything, as
@@ -698,7 +698,7 @@ marker is never expanded into a file.
 ### Sync folder layout
 
 Every path is relative to the SAF folder the user picked; subdirectories are created on demand
-by `resolveDirs()` (`SafFolder.kt:220-226`).
+by `resolveDirs()` (`SafFolder.kt:236-242`).
 
 ```
 <chosen folder>/
@@ -805,7 +805,7 @@ interface (`FolderFs.kt:38`). The picker is `pickContract()` (`SafFolder.kt:42`)
 Settings each register it with `rememberLauncherForActivityResult` and launch it with `null`
 (`HomeScreen.kt:221`, `SettingsScreen.kt:160`); the Activity Result API re-registers the launcher
 when the activity is recreated, so a pick survives a rotation or a process trip while the picker is
-open. The returned URI goes to `takeGrant()` (`SafFolder.kt:79`), which takes a persistable read and
+open. The returned URI goes to `takeGrant()` (`SafFolder.kt:95`), which takes a persistable read and
 write grant with `takePersistableUriPermission` and stores the tree URI as `tree_uri` in the
 `sync_folder` SharedPreferences file (`SafFolder.kt:30-31`). Those two names are fixed (invariant
 I1). No storage permission appears in the manifest: the system picker grants access directly, which
@@ -816,8 +816,8 @@ Four things about that grant matter for maintenance:
 - **A provider may refuse a lasting grant.** Some providers show a tree they will not grant a
   persistable *write* on (read-only cloud and network providers, some OEM ones), and
   `takePersistableUriPermission` throws `SecurityException`. It is caught and turned into a
-  `FolderException` with code `PERMISSION_NOT_PERSISTED` (`SafFolder.kt:82-86`); a cancelled pick
-  (a `null` URI) is `PICKER_CANCELLED` (`SafFolder.kt:80`). `adoptPick()` (`SyncSession.kt:114`)
+  `FolderException` with code `PERMISSION_NOT_PERSISTED` (`SafFolder.kt:98-102`); a cancelled pick
+  (a `null` URI) is `PICKER_CANCELLED` (`SafFolder.kt:96`). `adoptPick()` (`SyncSession.kt:123`)
   turns either into `PickResult.NotChosen`, and nothing about the current folder changes.
 - **A grant is provisional until the folder is adopted.** `takeGrant()` returns a `PendingGrant`
   (`FolderFs.kt:36`): the new URI is already stored, so adoption reads and writes the new folder,
@@ -828,7 +828,7 @@ Four things about that grant matter for maintenance:
 - **Old grants are released.** Only once adoption worked does `keep` run `releaseTreeGrants()`
   (`SafFolder.kt:101`), which releases every other persisted tree grant (`SyncSession.kt:124`):
   only one folder is ever used, and the number of persisted grants an app may hold is capped.
-- **The grant is re-derived on every call, never cached.** `currentRoot()` (`SafFolder.kt:54`)
+- **The grant is re-derived on every call, never cached.** `currentRoot()` (`SafFolder.kt:70`)
   reads the stored URI and checks it is still in `persistedUriPermissions` as a write grant,
   returning null otherwise; every file method then throws `NO_FOLDER_SELECTED`
   (`SafFolder.kt:65-66`). A grant can die mid-session — a reinstall, the system reclaiming grants —
@@ -838,7 +838,7 @@ Four things about that grant matter for maintenance:
   — tap to choose" the next time it is shown (`SettingsScreen.kt:220-221`). The app keeps working
   from the in-memory cache for the session while nothing reaches disk. A grant that is still held
   but whose folder is gone (moved, deleted, storage unmounted) or no longer writable is not "no
-  folder": `currentRoot()` throws `FOLDER_UNAVAILABLE` (`SafFolder.kt:61-62`), because read as
+  folder": `currentRoot()` throws `FOLDER_UNAVAILABLE` (`SafFolder.kt:77-78`), because read as
   absent it loaded as empty and the first edit wrote a partial index over the real one; a load that
   meets it makes the session read-only (I6, section 2). `Backup.export()` (`Backup.kt:60`) is the
   one path that checks the folder first and refuses up front (`Backup.kt:67-68`).
@@ -945,7 +945,7 @@ re-pushes the widgets and the reminders, a group only the reminders, a tag neith
 
 ### Resolving a record conflict
 
-`SyncSession.pendingConflicts` (`SyncSession.kt:47`) drives three surfaces: the home banner ("N
+`SyncSession.pendingConflicts` (`SyncSession.kt:52`) drives three surfaces: the home banner ("N
 sync conflicts found — tap to resolve", `HomeScreen.kt:305-307`), the Settings row
 (`SettingsScreen.kt:224-229`) and the resolution sheet, `SyncConflictsSheet()`
 (`ConflictsSheet.kt:71`). Each card offers "Keep this version" and "Keep the synced-in version",
@@ -1287,7 +1287,7 @@ never disagree and no caller branches on API level. Because the app targets SDK 
 **denies this permission by default on fresh installs**, even though `AndroidManifest.xml:16`
 declares it — declaring makes it requestable, not granted — and the only route is the "Alarms &
 reminders" Settings screen. The "Exact reminders" row first says what that screen is for and what to
-switch ("Turn on exact reminders?", `EXACT_TITLE`, `SettingsScreen.kt:124-126`), then deep-links
+switch ("Turn on exact reminders?", `EXACT_TITLE`, `SettingsScreen.kt:135-137`), then deep-links
 there with `ACTION_REQUEST_SCHEDULE_EXACT_ALARM` and a `package:` URI, and swallows a failure to
 start it (`openExactAlarmSettings()`, `SettingsPlatform.kt:60-64`): some OEM builds omit that screen
 or hide it after a first denial, and the sheet has already named the toggle to look for. Cancel
@@ -1321,7 +1321,7 @@ The rebuild is cheap and idempotent, so it is called liberally: from the cold st
 `skipSync`; on friend, group and (when it touched a friend) tag deletion; after adopting a picked
 sync folder, a contacts import, a backup import, or a conflict resolution or scan that changed a
 friend or group (`applyTouched()`, `Records.kt:56-59`); on the quiet-mode toggle; on a notification
-grant; on pull-to-refresh (`refreshFromDisk()`, `SyncSession.kt:73`); after a nudge's button or a
+grant; on pull-to-refresh (`refreshFromDisk()`, `SyncSession.kt:82`); after a nudge's button or a
 widget tick; from the nightly heartbeat and `BootReceiver`; and on every resume
 (`MainActivity.onResume()`, `MainActivity.kt:114-122`). Every path goes through
 `Records.rescheduleReminders()` (`Records.kt:53`), which stands down in a read-only session (I6).
@@ -1606,8 +1606,8 @@ and returns null or false, so the screen has nothing to apply (`DeviceIntegratio
 A Storage Access Framework tree the user picked, with named-file read/write/delete/list scoped to
 it (`SafFolder.kt:14-27`). No storage permission is involved: the system picker is what grants
 access. Section 3 covers the picker (`pickContract()`, `SafFolder.kt:42`), the lasting grant
-(`takeGrant()`, `SafFolder.kt:79`) and why the grant is re-derived on every call
-(`currentRoot()`, `SafFolder.kt:54`).
+(`takeGrant()`, `SafFolder.kt:95`) and why the grant is re-derived on every call
+(`currentRoot()`, `SafFolder.kt:70`).
 
 | Method | Arguments | Returns | Throws | Called from |
 | --- | --- | --- | --- | --- |
@@ -1623,10 +1623,10 @@ Every method blocks; `CachedStore` runs them one at a time on a one-thread view 
 
 **One query per directory.** `DocumentFile` has no lookup by name: `findFile()` lists the whole
 directory, and `listFiles()` plus `.name` costs a provider query per child. So every lookup goes
-through `children()` (`SafFolder.kt:130`), one `DocumentsContract` query returning a name-to-URI
+through `children()` (`SafFolder.kt:146`), one `DocumentsContract` query returning a name-to-URI
 map; on a duplicate name the first match wins, as `findFile()` did, and a directory that cannot be
 listed reads as empty. `readFile()` still lists the directory on every call, so reading N records
-one at a time is N listings; `readFiles()` (`SafFolder.kt:261`) lists each directory once and
+one at a time is N listings; `readFiles()` (`SafFolder.kt:277`) lists each directory once and
 answers the whole batch from it.
 
 Measured on an Android 14 test phone against the web build, whose folder code used the same
@@ -1643,7 +1643,7 @@ re-deriving the grant on every call. `fsReadMany()` chunks at `READ_BATCH` (`Cac
 100 paths, so one call's memory stays bounded; 500 avatar sidecars at ~10 KB would be 5 MB of text
 held at once.
 
-**`writeFile()` derives the mime type from the extension** (`mimeFor()`, `SafFolder.kt:117`). A
+**`writeFile()` derives the mime type from the extension** (`mimeFor()`, `SafFolder.kt:133`). A
 SAF provider names a created file from the `(mimeType, displayName)` pair: AOSP's
 `FileUtils.splitFileName` keeps the name only when its extension already maps to the mime passed,
 and otherwise appends the mime's own extension. A provider that renamed `<id>.json` that way would
@@ -1652,13 +1652,13 @@ make every later lookup miss and every save create another file, silently. `appl
 both on the exact-match path. On `ExternalStorageProvider` names landed as given under a generic
 mime too, so this is hardening rather than a fix for something observed.
 
-**`writeFile()` never truncates a file in place** (`replaceAtomically()`, `SafFolder.kt:189`). It
+**`writeFile()` never truncates a file in place** (`replaceAtomically()`, `SafFolder.kt:205`). It
 writes `<name>.tmp`, renames the old file to `<name>.bak`, renames the `.tmp` into place and
 deletes the `.bak`; if the second rename fails the `.bak` goes back and the call throws
 `WRITE_FAILED`. A new file is just `.tmp` then rename. Every rename is checked to have landed on
-exactly the name asked for (`rename()`, `SafFolder.kt:168`), since a provider that finds the name
+exactly the name asked for (`rename()`, `SafFolder.kt:184`), since a provider that finds the name
 taken picks `<name> (1)`; a provider that cannot rename at all falls back to truncate-and-write.
-Recovery is in the listing: `children()` calls `recoverInterrupted()` (`SafFolder.kt:153`), which
+Recovery is in the listing: `children()` calls `recoverInterrupted()` (`SafFolder.kt:169`), which
 renames a `<name>.bak` with no `<name>` beside it back into place, so every read, list and write
 sees the old complete copy after a crash between the two renames. That is safe only because
 `CachedStore` runs the folder's calls one at a time, so no write of this app is ever mid-swap when
@@ -1667,7 +1667,7 @@ well (`SafFolder.kt:286-290`), or a stray `.bak` would bring a deleted record ba
 Android 11 test phone by planting each crash state by hand (A.3).
 
 Three asymmetries are deliberate. `writeFile()` creates missing intermediate directories
-(`resolveDirs(..., create = true)`, `SafFolder.kt:232`); the read, delete and list methods do not.
+(`resolveDirs(..., create = true)`, `SafFolder.kt:248`); the read, delete and list methods do not.
 `deleteFile()` returns quietly when the file was already gone (`SafFolder.kt:282`). `readdir()`
 returns an empty list for a missing directory (`SafFolder.kt:293-297`), so a first run with no
 `friends/` yet is not an error path.
@@ -2149,7 +2149,7 @@ full width once any one's longest word would not fit its share; Earlier… has 1
 than Material's 24, so at 130% it still sits beside Log today. A Settings row's value takes at
 most half the row and wraps there, so a long one ("May delay — tap to fix") cannot squeeze its
 label; once the label's longest word would not fit beside it, the value goes under the label
-(`LabelValue()`, `SettingsScreen.kt:336`). The walk of 2026-11-01 found "Earlier…" clipped at
+(`LabelValue()`, `SettingsScreen.kt:350`). The walk of 2026-11-01 found "Earlier…" clipped at
 130%, and "Plan somethin / g" and "Batt / ery" at 200%; on the emulator after this change all
 three hold at both sizes, and 100% looks as before. The layout critique of 2026-11-21, on a
 phone whose largest font scale is 1.78, found the date field clipping its text and "Yesterd /

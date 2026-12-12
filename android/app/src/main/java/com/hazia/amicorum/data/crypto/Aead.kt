@@ -86,6 +86,8 @@ class DataKey internal constructor(bytes: ByteArray) {
         return bytes
     }
 
+    internal fun isDestroyed() = destroyed
+
     /** Overwrites the key in memory, on lock. Best effort: the JVM may have copied it. */
     fun destroy() {
         bytes.fill(0)

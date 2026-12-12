@@ -52,9 +52,10 @@ class SettingsActions(
      * Checks a picked backup's [text] (null: the file could not be read), asks before replacing
      * anything, and applies it. True when it was imported: the caller goes home.
      */
-    suspend fun importText(text: String?, ask: AskState): Boolean {
-        val check = if (text == null) ImportCheck.Unreadable else backup.parse(text)
+    suspend fun importText(text: String?, ask: AskState, fileName: String? = null): Boolean {
+        val check = if (text == null) ImportCheck.Unreadable else backup.parse(text, fileName)
         when (check) {
+            ImportCheck.Encrypted -> Toaster.show("This backup is locked with another folder’s key, or its file was renamed — nothing was imported")
             ImportCheck.Newer -> Toaster.show("This backup is from a newer Amicorum — update the app first")
             ImportCheck.NotABackup -> Toaster.show("That file doesn’t look like a Amicorum backup")
             ImportCheck.Corrupt -> Toaster.show("That backup file looks corrupted or tampered with — nothing was imported")

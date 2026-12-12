@@ -52,8 +52,10 @@ class AppContainer private constructor(val appContext: Context) {
     /** The widget summary and theme (SPEC §5); same shape as [reminders]. */
     val widgets: WidgetPusher by lazy { WidgetPusher(appContext, { records }, appScope) }
     val conflicts: Conflicts by lazy { Conflicts(store, records) }
-    val backup: Backup by lazy { Backup(store, records) { InstallTag.of(appContext) } }
-    val session: SyncSession by lazy { SyncSession(store, records, conflicts, folderChanged = { vault.refresh() }) }
+    val backup: Backup by lazy { Backup(store, records, vaultFolder::openCopy) { InstallTag.of(appContext) } }
+    val session: SyncSession by lazy {
+        SyncSession(store, records, conflicts, folderChanged = { vault.refresh() }, holdsUnopenedData = { vault.holdsUnopenedData })
+    }
 
     /**
      * The cold-start load, once per process (an activity recreated later finds it done). Await it
