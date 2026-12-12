@@ -23,6 +23,15 @@ jobs:
       # v5, not v6: v6's caching is a proprietary component under Gradle's Terms of Use.
       # Pinned to a commit: a third-party tag can be moved.
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+      # Robolectric fetches its android-all jars itself while the tests run, into ~/.m2, which
+      # setup-gradle does not cache; uncached, every run downloads them from Maven Central and
+      # fails whenever it answers 429. variables.gradle holds the Robolectric version and the
+      # SDK levels, so a change to either makes a new entry.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/variables.gradle') }}
+          restore-keys: robolectric-
       # roborazzi.test.verify compares the ui/theme palette screenshots against the committed
       # PNGs instead of only rendering them. The same run checks SPEC.md's citations
       # (spec/SpecCitationsTest), so CI needs only Gradle.
