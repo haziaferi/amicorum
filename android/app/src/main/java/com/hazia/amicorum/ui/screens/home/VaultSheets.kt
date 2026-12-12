@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.PersistableBundle
 import android.provider.DocumentsContract
@@ -102,7 +103,7 @@ fun VaultSteps(
         onClosed()
     }
 
-    val saveFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+    val saveFile = rememberLauncherForActivityResult(remember { CreateKeyFile() }) { uri ->
         val key = (step as? VaultStep.Key)?.pending?.recoveryKey ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
         if (inSyncFolder(uri)) {
@@ -159,7 +160,7 @@ fun VaultSteps(
             },
             onRecoveryKey = { key ->
                 vault.unlockWithRecoveryKey(current.header, key)
-                Toaster.show("Unlocked — this phone will remember it. You can set a new passphrase in Settings.")
+                Toaster.show(RECOVERY_UNLOCKED)
                 onClosed()
             },
         )
@@ -176,6 +177,26 @@ private fun firstStep(state: VaultState): VaultStep = when (state) {
     VaultState.NeedsSetup -> VaultStep.Passphrase
     is VaultState.NeedsSecret -> VaultStep.Unlock(state.header)
     else -> VaultStep.Info(state)
+}
+
+/**
+ * After an unlock with the recovery key, often because the passphrase is forgotten. The app has
+ * no way to change the passphrase yet (R34), so the toast promises none.
+ */
+internal const val RECOVERY_UNLOCKED = "Unlocked — this phone will remember it. Keep the recovery key: a new phone will need it or the passphrase."
+
+/** Downloads on the phone's own storage, where Save as file starts. */
+internal val DOWNLOADS_DOCUMENT: Uri =
+    DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download")
+
+/**
+ * The picker for the recovery-key file, opened in Downloads. Left to itself the picker reopens
+ * the last folder picked, which right after setup is the sync folder, where the key is refused.
+ * A picker that does not know the place opens where it would have.
+ */
+internal class CreateKeyFile : ActivityResultContracts.CreateDocument("text/plain") {
+    override fun createIntent(context: Context, input: String): Intent =
+        super.createIntent(context, input).putExtra(DocumentsContract.EXTRA_INITIAL_URI, DOWNLOADS_DOCUMENT)
 }
 
 /** The text of the saved recovery-key file. */

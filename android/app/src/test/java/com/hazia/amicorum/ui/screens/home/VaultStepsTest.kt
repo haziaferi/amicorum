@@ -1,5 +1,8 @@
 package com.hazia.amicorum.ui.screens.home
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,6 +30,7 @@ import com.hazia.amicorum.data.crypto.Vault
 import com.hazia.amicorum.data.crypto.VaultFolder
 import com.hazia.amicorum.data.crypto.VaultState
 import com.hazia.amicorum.data.crypto.testKdf
+import com.hazia.amicorum.ui.sheets.Toaster
 import com.hazia.amicorum.ui.sheets.setThemed
 import com.hazia.amicorum.ui.sheets.settle
 import kotlinx.coroutines.Dispatchers
@@ -151,6 +155,18 @@ class VaultStepsTest {
         compose.onNodeWithTag("vault-unlock-key").performTextInput(made.recoveryKey!!)
         compose.onNodeWithTag("vault-unlock").performClick()
         compose.waitUntil(5000) { vault.state.value is VaultState.Unlocked }
+        // The passphrase cannot be changed in the app yet, so the toast must not send anyone to Settings.
+        assertEquals(RECOVERY_UNLOCKED, Toaster.current.value?.text)
+        assertFalse(RECOVERY_UNLOCKED.contains("Settings"))
+    }
+
+    @Test fun saveAsFileOpensThePickerInDownloadsNotTheSyncFolder() {
+        val intent = CreateKeyFile().createIntent(compose.activity, "amicorum-recovery-key.txt")
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, intent.action)
+        assertEquals("text/plain", intent.type)
+        assertEquals("amicorum-recovery-key.txt", intent.getStringExtra(Intent.EXTRA_TITLE))
+        assertEquals(DOWNLOADS_DOCUMENT, intent.getParcelableExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri::class.java))
+        assertEquals("content://com.android.externalstorage.documents/document/primary%3ADownload", DOWNLOADS_DOCUMENT.toString())
     }
 
     @Test fun aPlainFolderSaysWhyAndOffersAnother() {
