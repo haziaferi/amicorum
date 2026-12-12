@@ -2963,15 +2963,15 @@ Substrings are not checked: NIST compares the whole secret.
 | Way | What happens |
 |---|---|
 | Copy | the key goes on the clipboard marked sensitive, so the keyboard's clipboard preview hides it; the clipboard is cleared, if it still holds the key, on leaving the key step and when setup finishes |
-| Save as file | the system file picker, `amicorum-recovery-key.txt`; a place inside the sync folder is refused and the empty file the picker made there is deleted |
+| Save as file | the system file picker, `amicorum-recovery-key.txt`, opening in Downloads; a place inside the sync folder is refused and the empty file the picker made there is deleted |
 | Show the key again | from the check step, the same key |
 | Screenshot | blocked (R42) |
 
-**Why:** Without it, a forgotten passphrase loses the data for good, by design (roadmap §3). Entering the whole key runs the real recovery check, so a saved copy with a typo is caught while it can still be fixed. A key saved in the sync folder would sync next to the data it unlocks.
+**Why:** Without it, a forgotten passphrase loses the data for good, by design (roadmap §3). Entering the whole key runs the real recovery check, so a saved copy with a typo is caught while it can still be fixed. A key saved in the sync folder would sync next to the data it unlocks. Left to itself the picker reopens the last folder picked, which right after setup is the sync folder.
 
-**Evidence:** `RecoveryKey` (`RecoveryKey.kt:8`) and its `parse()` (`RecoveryKey.kt:32-52`); `commit()` (`KeyVault.kt:105-113`); `copySensitive()` (`VaultSheets.kt:186`); `clearIfOurs()` (`VaultSheets.kt:196`); the refusal, `inSyncFolder` (`VaultSheets.kt:108-113`), which asks `holds()` (`SafFolder.kt:50`).
+**Evidence:** `RecoveryKey` (`RecoveryKey.kt:8`) and its `parse()` (`RecoveryKey.kt:32-52`); `commit()` (`KeyVault.kt:105-113`); `copySensitive()` (`VaultSheets.kt:207`); `clearIfOurs()` (`VaultSheets.kt:217`); the refusal, `inSyncFolder` (`VaultSheets.kt:109-114`), which asks `holds()` (`SafFolder.kt:50`); the picker's start, `CreateKeyFile` (`VaultSheets.kt:197`).
 
-**Acceptance:** `CryptoTest` passes its three `recoveryKey…` tests; `SetupAndRulesTest` passes `aWrongKeyCommitsNothingAndTheRightOneInAnyCaseOrSpacingDoes`; `VaultStepsTest` passes `setupWritesTheVaultOnlyWhenTheSavedKeyMatches` and `showingTheKeyAgainKeepsTheSameKey`. Not covered by a test: the sensitive mark, the clearing of the clipboard and the refusal of the sync folder.
+**Acceptance:** `CryptoTest` passes its three `recoveryKey…` tests; `SetupAndRulesTest` passes `aWrongKeyCommitsNothingAndTheRightOneInAnyCaseOrSpacingDoes`; `VaultStepsTest` passes `setupWritesTheVaultOnlyWhenTheSavedKeyMatches`, `showingTheKeyAgainKeepsTheSameKey` and `saveAsFileOpensThePickerInDownloadsNotTheSyncFolder`. Not covered by a test, checked on the 9 Pro on 2026-12-12: the sensitive mark (the system clipboard preview showed dots), the clearing of the clipboard (paste in the check step gave nothing), the refusal of the sync folder, the picker opening in Downloads right after a folder pick, and the password keyboard on the passphrase and key fields.
 
 **Since:** 2026-12-11 · owner · migrated
 
@@ -2981,7 +2981,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** A swiped sheet, or the system ending the app while the owner saves the key in a password manager, would otherwise leave a vault whose key is gone. In the scoring, writing the vault before the check never reached the front.
 
-**Evidence:** `Pending` (`KeyVault.kt:52-65`); `prepare()` (`KeyVault.kt:94-97`); `commit()` (`KeyVault.kt:105-113`); the sheets' `close()` (`VaultSheets.kt:98-103`); the session's `commit()` (`VaultSession.kt:77-78`), outside the sheet's cancellation.
+**Evidence:** `Pending` (`KeyVault.kt:52-65`); `prepare()` (`KeyVault.kt:94-97`); `commit()` (`KeyVault.kt:105-113`); the sheets' `close()` (`VaultSheets.kt:99-104`); the session's `commit()` (`VaultSession.kt:77-78`), outside the sheet's cancellation.
 
 **Acceptance:** `SetupAndRulesTest` passes `prepareWritesNothingAndADroppedSetupLeavesTheFolderNew`, `commitRefusesWhenTheFolderGainedAVaultMeanwhile`, `discardingAfterCommitKeepsTheVaultsKey` and `aDiscardedSetupCannotBeCommitted`; `VaultStepsTest` passes `closingDuringSetupWritesNothing`; `VaultSessionTest` passes `closingTheSheetDuringCheckAndFinishStillOpensTheVault`.
 
@@ -3016,7 +3016,7 @@ Substrings are not checked: NIST compares the whole secret.
 | UnknownHeader | a header this build cannot read, or outside the limits in R34 | "This vault can’t be read": the same two |
 | Unavailable | the folder could not be read | "Couldn’t read the folder": the same two |
 
-**Evidence:** `VaultState` (`KeyVault.kt:9-32`); `open()` (`KeyVault.kt:67-81`) and `dataWithoutHeader()` (`KeyVault.kt:148-167`); `firstStep()` (`VaultSheets.kt:175-179`); `FolderStateSheet()` (`VaultSheets.kt:386`); `retry()` (`VaultSession.kt:58-67`).
+**Evidence:** `VaultState` (`KeyVault.kt:9-32`); `open()` (`KeyVault.kt:67-81`) and `dataWithoutHeader()` (`KeyVault.kt:148-167`); `firstStep()` (`VaultSheets.kt:176-180`); `FolderStateSheet()` (`VaultSheets.kt:407`); `retry()` (`VaultSession.kt:58-67`).
 
 **Acceptance:** `KeyVaultTest` passes its state tests, from `anEmptyFolderNeedsSetupNoFolderAndAGoneFolderSaySo` to `aDamagedOrForeignHeaderIsUnknownHeader`; `VaultStepsTest` passes `aPlainFolderSaysWhyAndOffersAnother` and `aLockedFolderUnlocksWithItsPassphraseOrRecoveryKey`; `VaultSessionTest` passes `tryAgainAfterAnUnreadableStartLoadsTheFolderBeforeAnythingIsSaved`.
 
@@ -3038,9 +3038,9 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** The owner chose it from the scored options: a screenshot of the recovery key lands in the gallery, and usually in a photo backup.
 
-**Evidence:** `SecureWhile()` (`VaultSheets.kt:420-426`), and its call `SecureWhile(vaultShowing)` (`HomeScreen.kt:263`).
+**Evidence:** `SecureWhile()` (`VaultSheets.kt:441-447`), and its call `SecureWhile(vaultShowing)` (`HomeScreen.kt:263`).
 
-**Acceptance:** none automated, since no test reads the window's flags: on a phone, a screenshot during setup is refused.
+**Acceptance:** none automated, since no test reads the window's flags: on a phone, a screenshot during setup is refused. Checked on the 9 Pro on 2026-12-12: the window was SECURE on every vault sheet and `screencap` failed there, while on home with the sheets closed the flag was gone and `screencap` worked.
 
 **Since:** 2026-12-11 · owner · migrated
 
