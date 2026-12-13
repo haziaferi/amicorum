@@ -77,6 +77,12 @@ class VaultStepsTest {
         return desc.removePrefix("Recovery key: ").filter { it.isLetterOrDigit() }
     }
 
+    /** Answers the first question: no other device uses this folder. */
+    private fun startNew() {
+        compose.onNodeWithTag("vault-first-device").performClick()
+        compose.settle()
+    }
+
     private fun choosePassphrase(p: String) {
         compose.onNodeWithTag("vault-passphrase").performTextInput(p)
         compose.onNodeWithTag("vault-passphrase-repeat").performTextInput(p)
@@ -90,6 +96,7 @@ class VaultStepsTest {
     @Test fun setupWritesTheVaultOnlyWhenTheSavedKeyMatches() {
         val vault = session()
         show(vault)
+        startNew()
         compose.onNodeWithTag("vault-passphrase").performTextInput("short one")
         compose.onNodeWithText("Use at least 15 characters — 9 so far. A few words with spaces work well.").assertExists()
         compose.onNodeWithText("Continue").assertIsNotEnabled()
@@ -128,6 +135,9 @@ class VaultStepsTest {
             val state by vault.state.collectAsState()
             VaultSteps(vault, state, open = true, onClosed = {}, chooseFolder = {})
         }
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithTag("vault-first-device").performClick()
+        compose.mainClock.advanceTimeByFrame()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("vault-passphrase").assertIsNotFocused()
@@ -137,6 +147,7 @@ class VaultStepsTest {
 
     @Test fun showingTheKeyAgainKeepsTheSameKey() {
         show(session())
+        startNew()
         choosePassphrase("blue kettle moss river")
         val key = shownKey()
         compose.onNodeWithTag("vault-key-continue").performClick()
@@ -149,6 +160,7 @@ class VaultStepsTest {
     @Test fun closingDuringSetupWritesNothing() {
         val vault = session()
         show(vault)
+        startNew()
         choosePassphrase("blue kettle moss river")
         compose.onNodeWithContentDescription("Close").performClick()
         compose.settle()
@@ -185,6 +197,44 @@ class VaultStepsTest {
         assertEquals("amicorum-recovery-key.txt", intent.getStringExtra(Intent.EXTRA_TITLE))
         assertEquals(DOWNLOADS_DOCUMENT, intent.getParcelableExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri::class.java))
         assertEquals("content://com.android.externalstorage.documents/document/primary%3ADownload", DOWNLOADS_DOCUMENT.toString())
+    }
+
+    @Test fun anEmptyFolderFirstAsksWhetherAnotherDeviceUsesIt() {
+        show(session())
+        compose.onNodeWithText("Is Amicorum on another device?").assertExists()
+        compose.onNodeWithTag("vault-passphrase").assertDoesNotExist()
+        startNew()
+        compose.onNodeWithTag("vault-passphrase").assertExists()
+    }
+
+    @Test fun waitingForTheOtherDeviceWritesNothingAndUnlocksWhenItsVaultArrives() {
+        val vault = session()
+        show(vault)
+        compose.onNodeWithTag("vault-other-device").performClick()
+        compose.settle()
+        compose.onNodeWithText("Waiting for your other device").assertExists()
+        compose.mainClock.advanceTimeBy(WAIT_CHECK_MS * 2)
+        compose.settle()
+        assertTrue(disk.disk.isEmpty())
+        assertEquals(VaultState.NeedsSetup, vault.state.value)
+
+        // The sync brings the other device's vault; the next look at the folder finds it.
+        KeyVault(disk, DeviceKeyFile(tmp.newFolder().resolve("other.json"), FakeDeviceWrap())) { testKdf() }
+            .setup("blue kettle moss river".toCharArray())
+        compose.mainClock.advanceTimeBy(WAIT_CHECK_MS)
+        compose.settle()
+        assertTrue(vault.state.value is VaultState.NeedsSecret)
+        compose.onNodeWithText("Unlock this folder").assertExists()
+        assertEquals(setOf(Vault.HEADER_PATH), disk.disk.keys)
+    }
+
+    @Test fun waitingCanStillTurnIntoANewVault() {
+        show(session())
+        compose.onNodeWithTag("vault-other-device").performClick()
+        compose.settle()
+        compose.onNodeWithTag("vault-set-up-new").performClick()
+        compose.settle()
+        compose.onNodeWithTag("vault-passphrase").assertExists()
     }
 
     @Test fun aPlainFolderSaysWhyAndOffersAnother() {

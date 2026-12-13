@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,15 +59,19 @@ import com.hazia.amicorum.ui.sheets.SheetSaveButton
 import com.hazia.amicorum.ui.sheets.Toaster
 import com.hazia.amicorum.ui.theme.AppTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // The vault steps of the first run (docs/setup-flow-2026-12-11.md, owner's yes 2026-12-11):
+// ask whether another device already uses the folder (and if so, wait for its vault), then
 // choose a passphrase, see the recovery key, check it, and only then write the vault. A folder
 // that already holds a vault asks for its passphrase or recovery key; a folder that cannot take
 // one says why. Every step is a sheet like the other first-run steps, with screenshots blocked.
 
 /** Where the vault steps stand. Null: none showing. */
 private sealed interface VaultStep {
+    data object Question : VaultStep
+    data object Waiting : VaultStep
     data object Passphrase : VaultStep
     class Key(val pending: KeyVault.Pending) : VaultStep
     class Check(val pending: KeyVault.Pending) : VaultStep
@@ -122,6 +127,17 @@ fun VaultSteps(
     }
 
     when (current) {
+        VaultStep.Question -> OtherDeviceSheet(
+            onDismiss = ::close,
+            onFirst = { step = VaultStep.Passphrase },
+            onOther = { step = VaultStep.Waiting },
+        )
+        // The state moving on (a header arrived) resets the step to the unlock, through remember(state).
+        VaultStep.Waiting -> WaitingSheet(
+            onDismiss = ::close,
+            onCheck = { vault.retry() },
+            onSetUpNew = { step = VaultStep.Passphrase },
+        )
         VaultStep.Passphrase -> PassphraseSheet(
             onDismiss = ::close,
             onContinue = { passphrase ->
@@ -174,7 +190,7 @@ fun VaultSteps(
 }
 
 private fun firstStep(state: VaultState): VaultStep = when (state) {
-    VaultState.NeedsSetup -> VaultStep.Passphrase
+    VaultState.NeedsSetup -> VaultStep.Question
     is VaultState.NeedsSecret -> VaultStep.Unlock(state.header)
     else -> VaultStep.Info(state)
 }
@@ -269,6 +285,54 @@ private suspend fun guarded(action: suspend () -> Unit, wrong: String, onError: 
         onError("Something went wrong reading the folder. Try again in a moment.")
     }
 }
+
+/**
+ * Asked before a new vault is made in an empty folder. A second phone whose sync app has not
+ * copied the folder yet also sees it empty; a vault made there would hide the first phone's
+ * data behind a header of its own (SPEC Q-R44).
+ */
+@Composable
+private fun OtherDeviceSheet(onDismiss: () -> Unit, onFirst: () -> Unit, onOther: () -> Unit) {
+    AppSheet("Is Amicorum on another device?", onDismiss) {
+        SheetIntro(OTHER_DEVICE_BODY)
+        InlineTextButton("Yes, on another phone or tablet", Modifier.testTag("vault-other-device")) { onOther() }
+        SheetSaveButton("No, this is the first", Modifier.testTag("vault-first-device")) { onFirst() }
+    }
+}
+
+internal const val OTHER_DEVICE_BODY =
+    "If another phone or tablet already keeps its Amicorum data in this folder, this phone should open that data, not start a separate vault beside it."
+
+/** How often the waiting sheet looks at the folder again. */
+internal const val WAIT_CHECK_MS = 3_000L
+
+/**
+ * Waits for the other device's vault to arrive through the sync, looking at the folder every
+ * [WAIT_CHECK_MS]. [onCheck] reads it again; once a header is there the state moves on and the
+ * steps switch to the unlock by themselves.
+ */
+@Composable
+private fun WaitingSheet(onDismiss: () -> Unit, onCheck: suspend () -> Unit, onSetUpNew: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    suspend fun check() {
+        try { onCheck() } catch (e: CancellationException) { throw e } catch (e: Exception) { logError("waiting check failed", e) }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(WAIT_CHECK_MS)
+            check()
+        }
+    }
+    AppSheet("Waiting for your other device", onDismiss) {
+        SheetIntro(WAITING_BODY)
+        Text("Nothing has arrived yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("vault-waiting"))
+        InlineTextButton("Set up a new vault instead", Modifier.testTag("vault-set-up-new"), color = AppTheme.colors.textMuted) { onSetUpNew() }
+        SheetSaveButton("Check now", Modifier.testTag("vault-check-now")) { scope.launch { check() } }
+    }
+}
+
+internal const val WAITING_BODY =
+    "Your sync app hasn’t copied Amicorum’s data to this phone yet. Check that it syncs this folder on both devices and that the other one is on. This looks again every few seconds and asks for your passphrase as soon as the data is here."
 
 @Composable
 private fun PassphraseSheet(onDismiss: () -> Unit, onContinue: suspend (CharArray) -> Unit) {
