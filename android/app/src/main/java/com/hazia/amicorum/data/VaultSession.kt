@@ -23,6 +23,13 @@ import kotlinx.serialization.json.JsonPrimitive
  * opens it, the folder is adopted as a fresh pick is, so its data is loaded and anything made
  * before (the starter tags, people added before setup) is written into it, encrypted.
  */
+/**
+ * Why the data is shut (SPEC R45): [LOCKED], the vault needs its passphrase or recovery key on
+ * this phone; [FOLDER], the folder holds data this phone cannot read as it stands (unreadable,
+ * a header it does not know or is missing, data not yet encrypted), which the app's home explains.
+ */
+enum class Closed { LOCKED, FOLDER }
+
 class VaultSession(
     private val folder: VaultFolder,
     private val vault: KeyVault,
@@ -35,13 +42,18 @@ class VaultSession(
     /**
      * True while the picked folder holds data this phone cannot open yet (locked, unavailable,
      * header missing or unknown, plain data). The store then sees an empty folder, so cold start
-     * and pull-to-refresh must not rebuild reminders or widgets from it: that would cancel every
-     * alarm and blank every widget until the vault opens.
+     * and pull-to-refresh do not rebuild the reminders from it, and the widgets say why they
+     * name no one (SPEC R41, R45).
      */
     val holdsUnopenedData: Boolean
+        get() = closed != null
+
+    /** Why the folder's data is shut on this phone, or null when it is open or there is none. */
+    val closed: Closed?
         get() = when (_state.value) {
-            is VaultState.Unlocked, VaultState.NoFolder, VaultState.NeedsSetup -> false
-            else -> true
+            is VaultState.Unlocked, VaultState.NoFolder, VaultState.NeedsSetup -> null
+            is VaultState.NeedsSecret -> Closed.LOCKED
+            else -> Closed.FOLDER
         }
 
     /**
@@ -49,16 +61,35 @@ class VaultSession(
      * Only opens or closes [folder] to match.
      */
     suspend fun refresh(): VaultState {
-        val s = records.store.onFolderThread { vault.open() }
+        val s = look()
         if (s is VaultState.Unlocked) folder.openWith(s.key) else folder.close()
         show(s)
         return s
     }
 
-    /** Another vault's files are looked for only while one is open; any other state has none waiting. */
+    /**
+     * The vault's state as the folder and this phone's key show it. A failure that is neither the
+     * folder's (vault.open() reports those as states) reads as an unreadable folder, never as no
+     * folder: with no folder a press on a widget or a nudge would find no one and be lost unsaid.
+     */
+    private suspend fun look(): VaultState = try {
+        records.store.onFolderThread { vault.open() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logError("could not read the vault", e)
+        VaultState.Unavailable(com.hazia.amicorum.data.FolderError.READ_FAILED)
+    }
+
+    /**
+     * Another vault's files are looked for only while one is open; any other state has none
+     * waiting. A state that is not open repaints the widgets now (SPEC R45): an open one does once
+     * its data is loaded.
+     */
     private fun show(s: VaultState) {
         if (s !is VaultState.Unlocked) _oldVaultWaiting.value = false
         _state.value = s
+        if (s !is VaultState.Unlocked) records.pushWidgets()
     }
 
     /**
@@ -68,7 +99,7 @@ class VaultSession(
      */
     suspend fun retry(): VaultState = withContext(NonCancellable) {
         val wasOpen = folder.isOpen
-        val s = records.store.onFolderThread { vault.open() }
+        val s = look()
         if (s is VaultState.Unlocked && !wasOpen) opened(s)
         else {
             if (s is VaultState.Unlocked) folder.openWith(s.key) else folder.close()
@@ -247,13 +278,14 @@ class VaultSession(
         try {
             records.adoptPickedFolder()
             records.dropDuplicateTags(brought["tags"].orEmpty().toSet())
-            records.pushWidgets()
             records.rescheduleReminders()
         } catch (e: Exception) {
             logError("could not adopt the unlocked folder", e)
             records.store.blockWrites()
         }
         _state.value = s
+        // After the state: the push reads it, and before it the widgets would stay "locked" (R45).
+        records.pushWidgets()
         checkOldVaults()
         if (failed) BRING_IN_FAILED else brought["friends"]?.size ?: 0
     }

@@ -107,6 +107,8 @@ class DeviceKeyFile(private val file: File, private val wrap: DeviceWrap) {
             json.decodeFromString(Stored.serializer(), file.readText()).vaultId
         } catch (e: IllegalArgumentException) {
             null
+        } catch (e: java.io.IOException) {
+            null
         }
     }
 
@@ -116,6 +118,9 @@ class DeviceKeyFile(private val file: File, private val wrap: DeviceWrap) {
         val stored = try {
             json.decodeFromString(Stored.serializer(), file.readText())
         } catch (e: IllegalArgumentException) {
+            logError("device key file unreadable", e)
+            return null
+        } catch (e: java.io.IOException) { // a damaged or unreadable file asks again, as R39 says
             logError("device key file unreadable", e)
             return null
         }

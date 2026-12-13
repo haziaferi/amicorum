@@ -109,16 +109,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Every resume rebuilds the reminders (the first one is init()'s): an exact-alarm or
-    // notification grant made in Settings only lands when the user comes back. Gated on I6.
+    // Every resume rebuilds the reminders and the widget summary (the first time is init()'s).
+    // Gated on I6.
     override fun onResume() {
         super.onResume()
         val container = AppContainer.from(this)
-        // The widget summary too, as the JS pushed it on every resume, so day codes ("9d") roll over.
         lifecycleScope.launch {
             container.started.await()
-            container.records.rescheduleReminders()
-            container.records.pushWidgets()
+            container.session.resumed()
         }
     }
 

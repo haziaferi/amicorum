@@ -36,6 +36,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.hazia.amicorum.R
+import com.hazia.amicorum.data.Closed
 
 class SpotlightWidget : GlanceAppWidget() {
     // Glance Text has a fixed fontSize, so two hand-picked layouts stand in for autosizing:
@@ -51,7 +52,7 @@ class SpotlightWidget : GlanceAppWidget() {
         refreshIfStale(context)
         provideContent {
             val state = currentState<WidgetState>()
-            SmallFriendCard("Maybe say hi to", topByWeight(state.friends, 1).firstOrNull(), state.theme, state.friends)
+            SmallFriendCard("Maybe say hi to", topByWeight(state.friends, 1).firstOrNull(), state.theme, state.friends, state.closed)
         }
     }
 }
@@ -60,7 +61,7 @@ class SpotlightWidget : GlanceAppWidget() {
 // it never wraps beside the tick, then the name (two lines at most) and the log tick. TINY (one
 // cell): the name alone. With no one to name, a line saying why (emptyLabel()).
 @Composable
-internal fun SmallFriendCard(label: String, friend: FriendSummary?, theme: WidgetTheme, all: List<FriendSummary>) {
+internal fun SmallFriendCard(label: String, friend: FriendSummary?, theme: WidgetTheme, all: List<FriendSummary>, closed: Closed? = null) {
     val regular = LocalSize.current.height >= SMALL_CARD_REGULAR.height
     val card = GlanceModifier
         .fillMaxSize()
@@ -71,7 +72,7 @@ internal fun SmallFriendCard(label: String, friend: FriendSummary?, theme: Widge
     Column(modifier = card, verticalAlignment = Alignment.CenterVertically) {
         if (friend == null) {
             Text(
-                emptyLabel(all, short = !regular),
+                emptyLabel(all, short = !regular, closed = closed),
                 style = TextStyle(color = fixedColor(theme.text), fontSize = 13.sp, fontWeight = FontWeight.Bold)
             )
         } else {

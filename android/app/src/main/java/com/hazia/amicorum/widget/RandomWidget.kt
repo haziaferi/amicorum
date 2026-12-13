@@ -26,7 +26,7 @@ class RandomWidget : GlanceAppWidget() {
             // Seeded from the friends: each Responsive bucket composes separately, and an unseeded
             // roll would show a different friend per size and re-roll on every recomposition.
             // Not from the theme, so a skin change does not pick someone new.
-            SmallFriendCard("Thinking of", weightedRandom(state.friends, Random(state.friends.hashCode())), state.theme, state.friends)
+            SmallFriendCard("Thinking of", weightedRandom(state.friends, Random(state.friends.hashCode())), state.theme, state.friends, state.closed)
         }
     }
 }

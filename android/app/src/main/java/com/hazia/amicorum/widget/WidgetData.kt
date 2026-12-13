@@ -15,7 +15,9 @@ import androidx.glance.appwidget.updateAll
 import androidx.glance.color.ColorProvider
 import androidx.glance.unit.ColorProvider as GlanceColorProvider
 import com.hazia.amicorum.MainActivity
+import com.hazia.amicorum.WIDGET_CLOSED_KEY
 import com.hazia.amicorum.WIDGET_PREFS_KEY
+import com.hazia.amicorum.data.Closed
 import com.hazia.amicorum.WIDGET_PREFS_NAME
 import com.hazia.amicorum.WIDGET_THEME_KEY
 import com.hazia.amicorum.domain.Friend
@@ -132,9 +134,14 @@ fun decodeTheme(json: String?): WidgetTheme {
 }
 
 // What every widget composes from. One value, so a theme change alone also recomposes.
-data class WidgetState(val friends: List<FriendSummary>, val theme: WidgetTheme)
+// [closed]: the data is shut on this phone, so the widget names no one and says why (SPEC R45).
+data class WidgetState(val friends: List<FriendSummary>, val theme: WidgetTheme, val closed: Closed? = null)
 
-fun readWidgetState(context: Context): WidgetState = WidgetState(readFriendSummaries(context), readWidgetTheme(context))
+fun readWidgetState(context: Context): WidgetState =
+    WidgetState(readFriendSummaries(context), readWidgetTheme(context), readClosed(context))
+
+fun readClosed(context: Context): Closed? =
+    widgetPrefs(context).getString(WIDGET_CLOSED_KEY, null)?.let { v -> Closed.entries.firstOrNull { it.name == v } }
 
 fun readWidgetTheme(context: Context): WidgetTheme = decodeTheme(widgetPrefs(context).getString(WIDGET_THEME_KEY, null))
 
@@ -172,7 +179,9 @@ fun openFriendAction(context: Context, friend: FriendSummary?): Action =
  * What a widget says when it has no one to name: nobody added yet, or everyone paused.
  * Never "all caught up" — there is nothing to be caught up on.
  */
-fun emptyLabel(friends: List<FriendSummary>, short: Boolean = false): String = when {
+fun emptyLabel(friends: List<FriendSummary>, short: Boolean = false, closed: Closed? = null): String = when {
+    closed == Closed.LOCKED -> if (short) "Locked" else "Amicorum is locked. Tap to unlock."
+    closed == Closed.FOLDER -> if (short) "Tap to check" else "Tap to check the sync folder."
     friends.isNotEmpty() -> "Everyone's paused"
     short -> "Add someone"
     else -> "Add someone to think of"

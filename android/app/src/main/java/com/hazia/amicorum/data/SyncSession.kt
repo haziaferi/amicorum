@@ -45,7 +45,7 @@ class SyncSession(
     private val folderChanged: suspend () -> Unit = {},
     /**
      * True while the folder holds data this phone has not opened (VaultSession.holdsUnopenedData):
-     * cold start and pull-to-refresh then leave reminders and widgets as they were.
+     * cold start then leaves reminders as they were, and pull-to-refresh both reminders and widgets.
      */
     private val holdsUnopenedData: () -> Boolean = { false },
 ) {
@@ -71,11 +71,20 @@ class SyncSession(
         }
         records.seedIfEmpty()
         if (loadFailed) return StartResult(readOnly = true)
-        if (!holdsUnopenedData()) {
-            records.pushWidgets()
-            records.rescheduleReminders()
-        }
+        // With the data shut the widgets show why, naming no one; the reminders are left as they were.
+        records.pushWidgets()
+        if (!holdsUnopenedData()) records.rescheduleReminders()
         return StartResult(readOnly = false)
+    }
+
+    /**
+     * Every resume, after cold start: an exact-alarm or notification grant made in Settings
+     * lands only when the user comes back, and the widgets' day codes ("9d") roll over. As at
+     * start, a vault this phone has not opened leaves the reminders as they were (SPEC R41).
+     */
+    fun resumed() {
+        if (!holdsUnopenedData()) records.rescheduleReminders()
+        records.pushWidgets()
     }
 
     /** Pull-to-refresh: waits for in-flight writes, reloads, re-pushes, then scans. */

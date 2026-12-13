@@ -1,10 +1,12 @@
 package com.hazia.amicorum.widget
 
 import android.content.Context
+import com.hazia.amicorum.WIDGET_CLOSED_KEY
 import com.hazia.amicorum.WIDGET_PREFS_KEY
 import com.hazia.amicorum.WIDGET_PUSHED_DAY_KEY
 import com.hazia.amicorum.WIDGET_THEME_KEY
 import com.hazia.amicorum.data.CachedStore
+import com.hazia.amicorum.data.Closed
 import com.hazia.amicorum.data.DataEffects
 import com.hazia.amicorum.data.FakeFolder
 import com.hazia.amicorum.data.Records
@@ -48,6 +50,7 @@ class WidgetDataPathTest {
     private lateinit var scope: CoroutineScope
     private var updates = 0
     private var reschedules = 0
+    private var shut: Closed? = null
 
     @Before fun setUp() {
         context = RuntimeEnvironment.getApplication()
@@ -56,7 +59,7 @@ class WidgetDataPathTest {
         store = CachedStore(fs)
         records = Records(store)
         scope = CoroutineScope(Dispatchers.Unconfined)
-        val pusher = WidgetPusher(context, { records }, scope, clock = { now }, update = { updates++ })
+        val pusher = WidgetPusher(context, { records }, scope, clock = { now }, update = { updates++ }, closed = { shut })
         val reminders = object : DataEffects {
             override fun pushWidgets() {}
             override fun rescheduleReminders() { reschedules++ }
@@ -111,6 +114,36 @@ class WidgetDataPathTest {
         runBlocking { store.refreshGrant() }
         records.pushWidgets()
         assertEquals(emptyList<FriendSummary>(), summaries())
+    }
+
+    // SPEC R45: with the data shut the widgets name no one and say why; open again, they name everyone.
+    @Test fun aClosedVaultLeavesTheWidgetsSayingWhy() {
+        records.saveFriend(Friend(id = "ana", name = "Ana"))
+        shut = Closed.LOCKED
+        records.pushWidgets()
+        assertEquals(emptyList<FriendSummary>(), summaries())
+        assertFalse(prefs(WIDGET_PREFS_KEY)!!.contains("Ana"))
+        assertEquals(Closed.LOCKED, readWidgetState(context).closed)
+        assertEquals("Amicorum is locked. Tap to unlock.", emptyLabel(emptyList(), closed = Closed.LOCKED))
+        assertEquals("Locked", emptyLabel(emptyList(), short = true, closed = Closed.LOCKED))
+        shut = Closed.FOLDER
+        records.pushWidgets()
+        assertEquals("Tap to check the sync folder.", emptyLabel(summaries(), closed = readWidgetState(context).closed))
+        shut = null
+        records.pushWidgets()
+        assertEquals(listOf("ana"), summaries().map { it.id })
+        assertNull(prefs(WIDGET_CLOSED_KEY))
+    }
+
+    // While shut the settings are not loaded: the widgets keep the owner's skin, not the default.
+    @Test fun aClosedVaultKeepsTheWidgetsSkin() {
+        records.saveSettings(records.getSettings().copy(skin = "lavender", mode = "dark"))
+        records.pushWidgets()
+        val worn = readWidgetTheme(context)
+        shut = Closed.LOCKED
+        records.saveSettings(com.hazia.amicorum.domain.Settings()) // what a shut store reads
+        records.pushWidgets()
+        assertEquals(worn, readWidgetTheme(context))
     }
 
     @Test fun aWriteThatFindsNoFolderClearsTheGrant() = runBlocking {
@@ -184,6 +217,15 @@ class WidgetDataPathTest {
         assertTrue(records.getFriend("ana")!!.contacts.isEmpty())
         assertEquals(disk, fs.disk.toMap())
         assertEquals(widgetData, prefs(WIDGET_PREFS_KEY))
+    }
+
+    // SPEC R45: on a locked phone nothing loaded, so the tapped friend is not found; the tap says
+    // the phone is locked, not that the friend is gone.
+    @Test fun aTickWhileTheDataIsShutSavesNothingAndSaysWhy() = runBlocking {
+        val disk = fs.disk.toMap()
+        assertEquals(TickOutcome.Locked, WidgetTick.log(ready, records, "ana", closed = { Closed.LOCKED }))
+        assertEquals(TickOutcome.ReadOnly, WidgetTick.log(ready, records, "ana", closed = { Closed.FOLDER }))
+        assertEquals(disk, fs.disk.toMap())
     }
 
     @Test fun theTickIgnoresUnknownAndArchivedIds() = runBlocking {
