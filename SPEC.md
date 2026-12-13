@@ -3070,9 +3070,15 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Rule:** What should happen when two phones set up a vault in the same empty folder before either sees the other's header?
 
-**Default:** none built. Today each phone writes its own header and its own records. Syncthing keeps one header and turns the other into a conflict copy, which the app hides. The other phone's records do not open with the surviving key, and the conflict scan deletes a conflict copy it cannot read (`fsDelete()`, `Conflicts.kt:126`), so records can be lost for good, without a message. Options: stop writing and ask the owner which vault to keep when a second vault id shows up; or, once both passphrases are entered, re-encrypt the other vault's records under the surviving key.
+**Default:** none built. Today each phone writes its own header and its own records. Syncthing keeps the newer header and turns the other into a conflict copy, which the app hides. Record files have random ids, so both phones' records sit side by side; the lists (`friend_index.json`, `tag_index.json`) and `settings.json` clash like the header. Options: stop writing and ask the owner which vault to keep when a second vault id shows up; or, once both passphrases are entered, re-encrypt the other vault's records under the surviving key; or ask at setup whether the folder is already in use on another phone, and wait for the header if it is.
 
-**Why:** The loss is silent and permanent.
+**Staged on the 6T (2026-12-13), the worst real case:** a phone with data, and a new phone set up on the same folder before the sync reached it, so the new, nearly empty vault's header is the newer one. The folder was arranged as Syncthing leaves it, then restored byte for byte.
+1. The phone with the data asks to "Unlock this folder", with no word about another phone. Its own passphrase is refused ("That passphrase doesn't open this folder."); with the same passphrase on both phones it would be accepted.
+2. The surviving vault's passphrase unlocks it, and the phone replaces its only stored key with that vault's (`keep()`, `KeyVault.kt:143`). The old key is gone from the phone.
+3. In that session the read of the old friend list fails (`adoptPickedFolder()`, `Records.kt:233`), the store turns read-only (`VaultSession.kt:103`), and the banner says "Couldn't read your sync folder — nothing is saved until the app restarts". The person list is empty. Nothing in the folder changed.
+4. After a restart, as the banner suggests, the app opens with the new key, shows an empty list with no message, and accepts new data. It rewrote `friend_index.json` under the new key from the directory listing (`CachedStore.kt:228`), and the conflict scan deleted the old tag list's conflict copy (`Conflicts.kt:170`). The old person and tag records stay on disk, unreadable; the old header's conflict copy stays too, so the old records could be opened by hand with the old passphrase or recovery key, but the app has no way to.
+
+**Why:** The owner's data vanishes from view with no message. It is not deleted, but the only key that opens it now lives in a hidden conflict file that a sync app's cleanup or the owner may remove.
 
 **Since:** 2026-12-12 · builder · own words
 
