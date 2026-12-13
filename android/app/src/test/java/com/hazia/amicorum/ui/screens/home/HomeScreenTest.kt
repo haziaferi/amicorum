@@ -466,6 +466,8 @@ class HomeScreenTest {
         assertTrue(HomeSession.onboardingRan)
         compose.onNodeWithText("Choose where to save your data").assertDoesNotExist()
         compose.onNodeWithText("Get a nudge when it’s time to reach out").assertDoesNotExist()
+        // The folder check runs on the store's IO thread, which waitForIdle does not wait for.
+        waitForText("Nothing is saved until you choose a folder")
         compose.onNodeWithTag("folder-banner").assertExists()
     }
 
