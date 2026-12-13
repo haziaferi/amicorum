@@ -129,6 +129,8 @@ class Conflicts(private val store: CachedStore, private val records: Records) {
                     continue
                 }
                 if (canonical == null) {
+                    // Another vault's version: both wait until that vault is brought in, then settle.
+                    if (store.isOtherVaultsFile("${kind.dir}/$id.json")) continue
                     // No current version on this device: the conflict copy is the only one left.
                     adopt(kind, id, conflicting)
                     store.fsDelete(conflictPath)

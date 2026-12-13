@@ -197,12 +197,12 @@ fun VaultSteps(
                     } finally {
                         passphrase.fill('\u0000')
                     }
-                    Toaster.show(if (brought > 0) broughtIn(brought) else "Unlocked — this phone will remember it")
+                    Toaster.show(unlockedToast(brought, "Unlocked — this phone will remember it"))
                     onClosed()
                 },
                 onRecoveryKey = { key ->
                     val brought = vault.unlockWithRecoveryKey(current.header, key)
-                    Toaster.show(if (brought > 0) broughtIn(brought) else RECOVERY_UNLOCKED)
+                    Toaster.show(unlockedToast(brought, RECOVERY_UNLOCKED))
                     onClosed()
                 },
             )
@@ -244,6 +244,19 @@ internal const val OLD_PASSPHRASE =
 internal const val OLD_VAULT_BANNER = "Some of your data is still locked under another device’s vault. Tap to bring it in."
 
 internal fun broughtIn(people: Int) = "Unlocked — " + (if (people == 1) "1 person" else "$people people") + " from your earlier vault moved in"
+
+/** The earlier vault was found but could not all move in; this phone kept that vault's key. */
+internal const val BRING_IN_FAILED =
+    "Unlocked — your earlier data couldn’t all move in yet. You’ll be asked to unlock again next time, to finish it."
+
+/** The other vault's key was right, but what still waits does not open with it either. */
+internal const val NOTHING_LEFT = "That vault’s data is all in. What still waits doesn’t open with it, so it stays as it is."
+
+private fun unlockedToast(brought: Int, plain: String) = when {
+    brought == VaultSession.BRING_IN_FAILED -> BRING_IN_FAILED
+    brought > 0 -> broughtIn(brought)
+    else -> plain
+}
 
 /** The passphrase typed opens the folder's other vault, not its current one. */
 internal class OldPassphraseException : Exception(OLD_PASSPHRASE)
@@ -547,8 +560,12 @@ fun OldVaultSheet(vault: VaultSession, onClosed: () -> Unit) {
         if (value.isNotEmpty() && !busy) scope.launch {
             busy = true; error = null
             guarded({
-                val people = vault.bringInOldVault(value, isRecoveryKey = useKey)
-                Toaster.show(if (people == 1) "1 person brought in" else if (people > 1) "$people people brought in" else "Brought in")
+                val people = try {
+                    vault.bringInOldVault(value, isRecoveryKey = useKey)
+                } catch (_: VaultSession.NothingLeftException) {
+                    null
+                }
+                Toaster.show(if (people == null) NOTHING_LEFT else if (people == 1) "1 person brought in" else if (people > 1) "$people people brought in" else "Brought in")
                 onClosed()
             }, if (useKey) "That recovery key doesn’t open the other vault." else "That passphrase doesn’t open the other vault.") { error = it }
             busy = false

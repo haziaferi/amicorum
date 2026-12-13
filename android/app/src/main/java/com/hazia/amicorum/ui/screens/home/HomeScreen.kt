@@ -266,6 +266,8 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
     val oldWaiting by (deps.vault?.oldVaultWaiting ?: noOld).collectAsStateWithLifecycle()
     var oldOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(vaultState, resumes) { if (vaultState is VaultState.Unlocked) deps.vault?.checkOldVaults() }
+    // Closed when nothing waits any more, so it does not open by itself the next time something does.
+    LaunchedEffect(oldWaiting) { if (!oldWaiting) oldOpen = false }
 
     val runStep: () -> Unit = {
         when (onboarding.beginPrimary()) {
@@ -377,7 +379,7 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
     // Keyed: each step is a sheet of its own, not the last one's composition (and its closing state) reused.
     deps.vault?.let { v ->
         VaultSteps(v, vaultState, vaultOpen, onClosed = { vaultOpen = false }, chooseFolder = { folderLauncher.launch(null) }, inSyncFolder = deps.inSyncFolder)
-        if (oldOpen && oldWaiting) OldVaultSheet(v, onClosed = { oldOpen = false })
+        if (oldOpen && oldWaiting && !readOnly) OldVaultSheet(v, onClosed = { oldOpen = false })
     }
     // The other first-run steps wait behind the vault steps.
     if (!vaultShowing) onboarding.current?.let { step -> key(step) { OnboardingSheet(step, onPrimary = runStep, onDismiss = onboarding::dismiss) } }

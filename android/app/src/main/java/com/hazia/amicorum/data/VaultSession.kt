@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The vault in the picked folder, for the screens: its [state], and the setup and unlock steps.
@@ -49,8 +51,14 @@ class VaultSession(
     suspend fun refresh(): VaultState {
         val s = records.store.onFolderThread { vault.open() }
         if (s is VaultState.Unlocked) folder.openWith(s.key) else folder.close()
-        _state.value = s
+        show(s)
         return s
+    }
+
+    /** Another vault's files are looked for only while one is open; any other state has none waiting. */
+    private fun show(s: VaultState) {
+        if (s !is VaultState.Unlocked) _oldVaultWaiting.value = false
+        _state.value = s
     }
 
     /**
@@ -64,7 +72,7 @@ class VaultSession(
         if (s is VaultState.Unlocked && !wasOpen) opened(s)
         else {
             if (s is VaultState.Unlocked) folder.openWith(s.key) else folder.close()
-            _state.value = s
+            show(s)
         }
         s
     }
@@ -109,11 +117,17 @@ class VaultSession(
     // While the vault is open the store writes the same folder, so every look at it from here
     // runs on the store's folder thread (CachedStore.onFolderThread); Argon2 stays off it.
 
+    /**
+     * Files still waiting after a key that opened their vault brought nothing in: they open with
+     * neither key (damaged, or a vault with no header here). Not asked about again in this run.
+     */
+    private val settled = HashSet<String>()
+
     /** Looks for another vault's files; records the store already loaded are not read again. */
     suspend fun checkOldVaults(): Boolean {
         val s = _state.value as? VaultState.Unlocked
-        val waiting = s != null && try {
-            records.store.onFolderThread { vault.oldVaults(s.header).isNotEmpty() && vault.waitingFiles(s, ::loaded).isNotEmpty() }
+        val waiting = s != null && !records.store.writesBlocked && try {
+            records.store.onFolderThread { vault.oldVaults(s.header).isNotEmpty() && waitingNow(s).isNotEmpty() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -129,16 +143,34 @@ class VaultSession(
      * WrongSecretException when it opens none. Returns how many people came in.
      */
     suspend fun bringInOldVault(secret: String, isRecoveryKey: Boolean): Int = withContext(NonCancellable) {
-        val s = _state.value as? VaultState.Unlocked ?: return@withContext 0
+        val s = _state.value as? VaultState.Unlocked
+        check(s != null && !records.store.writesBlocked) { "the folder is not open for writing" }
         val listed = records.store.onFolderThread { vault.oldVaults(s.header) }
         val old = withContext(io) { vault.openOld(listed, secret, isRecoveryKey) }
         if (old.isEmpty()) throw WrongSecretException()
         records.store.flushWrites()
-        val brought = records.store.onFolderThread { vault.bringIn(s, old) }
+        val (brought, before, after) = records.store.onFolderThread {
+            val before = waitingNow(s).toSet()
+            Triple(vault.bringIn(s, old), before, waitingNow(s).toSet())
+        }
+        // A save made meanwhile queued the cached list, which lacks these ids, behind bringIn's
+        // write of the list; this puts them back in the cache, and its own write comes after.
+        for ((dir, ids) in brought) INDEX_KEYS[dir]?.let { k -> records.store.write(k, JsonArray((records.store.ids(k) + ids).distinct().map(::JsonPrimitive))) }
+        if (after == before) {
+            // The key opened a vault whose files are all in already: what waits opens with neither.
+            settled += after
+            checkOldVaults()
+            throw NothingLeftException()
+        }
         reload(brought)
         checkOldVaults()
         brought["friends"]?.size ?: 0
     }
+
+    /** The key given opened its vault, but nothing of that vault was left to bring in. */
+    class NothingLeftException : Exception("nothing of that vault is left to bring in")
+
+    private fun waitingNow(s: VaultState.Unlocked) = vault.waitingFiles(s, ::loaded).filterNot { it in settled }
 
     /** True when this phone's stored key is for another vault in the folder: its own was replaced. */
     suspend fun replacedThisPhonesVault(header: VaultHeader): Boolean = withContext(io) {
@@ -166,7 +198,7 @@ class VaultSession(
     private suspend fun reload(brought: Map<String, List<String>>) {
         try {
             records.adoptPickedFolder()
-            if (brought.isNotEmpty()) records.dropDuplicateTags()
+            records.dropDuplicateTags(brought["tags"].orEmpty().toSet())
             records.pushWidgets()
             records.rescheduleReminders()
         } catch (e: Exception) {
@@ -183,15 +215,18 @@ class VaultSession(
      * the next save would write that over the folder's real index.
      */
     private suspend fun opened(s: VaultState.Unlocked, old: List<KeyVault.OldKey> = emptyList()): Int = withContext(NonCancellable) {
-        // Before the load, so it sees them. A failure part way leaves the rest waiting, and asked for.
+        // Before the load, so it sees them. A failure part way leaves the rest waiting, and this
+        // phone's stored key as it was, so the next start asks again and carries on.
+        var failed = false
         val brought = if (old.isEmpty()) emptyMap() else try { records.store.onFolderThread { vault.bringIn(s, old) } } catch (e: Exception) {
             logError("could not bring in another vault's files", e)
+            failed = true
             emptyMap()
         }
         folder.openWith(s.key)
         try {
             records.adoptPickedFolder()
-            if (brought.isNotEmpty()) records.dropDuplicateTags()
+            records.dropDuplicateTags(brought["tags"].orEmpty().toSet())
             records.pushWidgets()
             records.rescheduleReminders()
         } catch (e: Exception) {
@@ -200,6 +235,12 @@ class VaultSession(
         }
         _state.value = s
         checkOldVaults()
-        brought["friends"]?.size ?: 0
+        if (failed) BRING_IN_FAILED else brought["friends"]?.size ?: 0
+    }
+
+    companion object {
+        /** What an unlock returns when another vault's files were found and could not all move in. */
+        const val BRING_IN_FAILED = -1
+        private val INDEX_KEYS = mapOf("friends" to Keys.FRIEND_INDEX, "tags" to Keys.TAG_INDEX, "groups" to Keys.GROUP_INDEX)
     }
 }

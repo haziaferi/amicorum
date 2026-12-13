@@ -342,8 +342,13 @@ class VaultStepsTest {
         val (header, key) = madeElsewhere("green ladder salt wind")
         disk.disk[conflictHeader] = disk.disk.getValue(Vault.HEADER_PATH)
         disk.disk[Vault.HEADER_PATH] = header
+        // Its tag list won too; this phone's is now a conflict copy, as Syncthing leaves it.
+        disk.disk["tag_index.sync-conflict-20261213-120000-Q7NWPH2.json"] = disk.disk.getValue("tag_index.json")
         seal(key, "tags/famnew.json", """{"id":"famnew","name":"Family","cadenceDays":30}""")
-        seal(key, "tag_index.json", """["famnew"]""")
+        // The owner made two "Work" tags there on purpose; nothing brought in shares their name.
+        seal(key, "tags/work1.json", """{"id":"work1","name":"Work"}""")
+        seal(key, "tags/work2.json", """{"id":"work2","name":"Work"}""")
+        seal(key, "tag_index.json", """["famnew","work1","work2"]""")
 
         show(vault)
         compose.onNodeWithText(REPLACED_INTRO).assertExists()
@@ -363,9 +368,30 @@ class VaultStepsTest {
         // Both phones had a "Family" tag; the one Ana uses stays, the other phone's unused one goes.
         assertEquals(listOf("famold"), records.listTags().filter { it.name == "Family" }.map { it.id })
         assertEquals(listOf("famold"), records.getFriend("ana")?.tags)
+        assertEquals(setOf("work1", "work2"), records.listTags().filter { it.name == "Work" }.map { it.id }.toSet())
         assertFalse(vault.oldVaultWaiting.value)
         assertFalse(conflictHeader in disk.disk)
         assertTrue(disk.disk.keys.any { it.startsWith("amicorum-vault.merged-") })
+    }
+
+    @Test fun aKeyWithNothingLeftToBringInSaysSoAndTheBannerGoes() {
+        val vault = session()
+        setUpHere(vault, "green ladder salt wind")
+        val (header, _) = madeElsewhere("blue kettle moss river")
+        disk.disk[conflictHeader] = header
+        // A file no key here opens: damaged, or a vault whose header never arrived.
+        val (_, thirdKey) = madeElsewhere("third vault passphrase")
+        seal(thirdKey, "friends/zed.json", """{"id":"zed","name":"Zed"}""")
+        val zed = disk.disk.getValue("friends/zed.json")
+        assertTrue(runBlocking { vault.checkOldVaults() })
+
+        compose.setThemed { OldVaultSheet(vault, onClosed = {}) }
+        compose.settle()
+        compose.onNodeWithTag("old-vault-passphrase").performTextInput("blue kettle moss river")
+        compose.onNodeWithTag("old-vault-bring-in").performClick()
+        compose.waitUntil(5000) { Toaster.current.value?.text == NOTHING_LEFT }
+        assertFalse(vault.oldVaultWaiting.value)
+        assertEquals(zed, disk.disk["friends/zed.json"])
     }
 
     @Test fun anotherVaultsFilesWaitForItsPassphraseAndThenComeIn() {
@@ -389,6 +415,19 @@ class VaultStepsTest {
         compose.waitUntil(5000) { records.getFriend("ana") != null }
         compose.settle()
         assertEquals("1 person brought in", Toaster.current.value?.text)
+        assertFalse(vault.oldVaultWaiting.value)
+    }
+
+    @Test fun anotherVaultsBannerGoesWhenTheFolderNoLongerOpens() {
+        val vault = session()
+        setUpHere(vault, "green ladder salt wind")
+        val (header, key) = madeElsewhere("blue kettle moss river")
+        disk.disk[conflictHeader] = header
+        seal(key, "friends/ana.json", """{"id":"ana","name":"Ana"}""")
+        assertTrue(runBlocking { vault.checkOldVaults() })
+
+        disk.disk.remove(Vault.HEADER_PATH)
+        assertEquals(VaultState.HeaderMissing, runBlocking { vault.refresh() })
         assertFalse(vault.oldVaultWaiting.value)
     }
 

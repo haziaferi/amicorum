@@ -1,5 +1,6 @@
 package com.hazia.amicorum.data.crypto
 
+import com.hazia.amicorum.data.CachedStore
 import com.hazia.amicorum.data.FolderError
 import com.hazia.amicorum.data.FolderException
 import com.hazia.amicorum.data.FolderFs
@@ -40,26 +41,41 @@ internal class OldVaults(private val raw: FolderFs) {
      * to be brought in. [skip] leaves out paths already known to open (the store's loaded records),
      * so a folder with nothing waiting costs a listing per directory.
      */
-    fun waiting(current: DataKey, skip: (String) -> Boolean = { false }): List<String> =
-        dataFiles(skip).filter { (path, stored) -> FileCipher.isSealed(stored) && FileCipher.open(current, path, stored) == null }.map { it.first }
+    fun waiting(current: DataKey, skip: (String) -> Boolean = { false }): List<String> {
+        val out = ArrayList<String>()
+        eachFile(DIRS, skip) { path, stored -> if (FileCipher.isSealed(stored) && FileCipher.open(current, path, stored) == null) out += path }
+        return out
+    }
 
     /**
      * Re-encrypts under [current] every file that opens with [old] and not with [current], in
      * place: the path binding is the canonical path, so a conflict copy stays a conflict copy for
-     * the scan to settle. The ids of the records brought in are added to their indexes, since the
-     * old vault's index may be gone or a conflict copy. Returns the record ids per directory.
+     * the scan to settle. Returns the record ids brought in, per directory.
+     *
+     * Safe to stop at any point and run again, since a file already re-encrypted no longer opens
+     * with [old]. The root's lists and settings go first; then the records' ids are added to the
+     * lists, before any record is re-encrypted: a listed record that does not open yet is left out
+     * of the load and still waits, where a re-encrypted one missing from its list would be lost
+     * from view with nothing left waiting.
      */
     fun bringIn(old: DataKey, current: DataKey): Map<String, List<String>> {
-        val brought = LinkedHashMap<String, MutableList<String>>()
-        for ((path, stored) in dataFiles { false }) {
-            if (!FileCipher.isSealed(stored) || FileCipher.open(current, path, stored) != null) continue
-            val text = FileCipher.open(old, path, stored) ?: continue
+        fun reseal(path: String, stored: String) {
+            if (!FileCipher.isSealed(stored) || FileCipher.open(current, path, stored) != null) return
+            val text = FileCipher.open(old, path, stored) ?: return
             raw.writeFile(path, FileCipher.seal(current, path, text))
-            val dir = path.substringBefore('/', "")
+        }
+        eachFile(listOf(""), { false }, ::reseal)
+
+        val brought = LinkedHashMap<String, MutableList<String>>()
+        eachFile(INDEXES.keys.toList(), { false }) { path, stored ->
             val id = path.substringAfter('/').removeSuffix(".json")
-            if (dir in INDEXES && path.endsWith(".json") && isValidId(id)) brought.getOrPut(dir) { ArrayList() } += id
+            if (path.endsWith(".json") && isValidId(id) && FileCipher.isSealed(stored) &&
+                FileCipher.open(current, path, stored) == null && FileCipher.open(old, path, stored) != null
+            ) brought.getOrPut(path.substringBefore('/')) { ArrayList() } += id
         }
         for ((dir, ids) in brought) addToIndex(INDEXES.getValue(dir), ids, current)
+
+        eachFile(DIRS.filter { it.isNotEmpty() }, { false }, ::reseal)
         return brought
     }
 
@@ -89,20 +105,22 @@ internal class OldVaults(private val raw: FolderFs) {
         raw.writeFile(index, FileCipher.seal(key, index, JsonArray(merged.map(::JsonPrimitive)).toString()))
     }
 
-    /** Every data file of the folder with its stored text: the root's files and each data directory's. */
-    private fun dataFiles(skip: (String) -> Boolean): List<Pair<String, String>> {
-        val out = ArrayList<Pair<String, String>>()
-        for (dir in DIRS) {
+    /**
+     * Hands [action] each data file of [dirs] with its stored text, read in batches as the store
+     * reads (avatars make a directory large).
+     */
+    private fun eachFile(dirs: List<String>, skip: (String) -> Boolean, action: (path: String, stored: String) -> Unit) {
+        for (dir in dirs) {
             val names = try { raw.readdir(dir) } catch (e: FolderException) { continue }
             val paths = names.filter { it.endsWith(".json") || it.endsWith(".b64") }
                 .filterNot { dir.isEmpty() && (isOldHeaderName(it) || it == Vault.HEADER_PATH) }
                 .map { if (dir.isEmpty()) it else "$dir/$it" }
                 .filterNot(skip)
-            if (paths.isEmpty()) continue
-            val texts = try { raw.readFiles(paths) } catch (e: FolderException) { logError("could not read $dir/", e); continue }
-            for (p in paths) texts[p]?.let { out += p to it }
+            for (chunk in paths.chunked(CachedStore.READ_BATCH)) {
+                val texts = try { raw.readFiles(chunk) } catch (e: FolderException) { logError("could not read $dir/", e); continue }
+                for (p in chunk) texts[p]?.let { action(p, it) }
+            }
         }
-        return out
     }
 
     companion object {

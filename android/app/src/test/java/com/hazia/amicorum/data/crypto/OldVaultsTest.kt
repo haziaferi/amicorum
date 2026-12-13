@@ -1,10 +1,18 @@
 package com.hazia.amicorum.data.crypto
 
+import com.hazia.amicorum.data.CachedStore
 import com.hazia.amicorum.data.FakeFolder
+import com.hazia.amicorum.data.FolderError
+import com.hazia.amicorum.data.FolderException
+import com.hazia.amicorum.data.FolderFs
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -78,15 +86,72 @@ class OldVaultsTest {
         assertEquals(listOf("avatars/ana.b64", "settings.json").sorted(), OldVaults(disk).waiting(second.key) { it.startsWith("friends/") || it.startsWith("tags/") }.sorted())
     }
 
-    @Test fun theUnlockFindsThisPhonesOldKeyBeforeReplacingIt() {
-        val keys = DeviceKeyFile(tmp.newFolder().resolve("k.json"), FakeDeviceWrap())
-        keys.save(first.header.vaultId, first.key)
+    private fun phoneKeys() = DeviceKeyFile(tmp.newFolder().resolve("k.json"), FakeDeviceWrap()).also { it.save(first.header.vaultId, first.key) }
+    private fun ids(index: String) = Json.parseToJsonElement(opens(index, second.key)!!).jsonArray.map { it.jsonPrimitive.content }.toSet()
+
+    @Test fun theUnlockKeepsThisPhonesOldKeyUntilItsFilesAreIn() {
+        val keys = phoneKeys()
         afterTheSync()
-        val opened = KeyVault(disk, keys) { testKdf() }.openWithPassphrase(second.header, "green ladder salt wind".toCharArray())
+        val vault = KeyVault(disk, keys) { testKdf() }
+        val opened = vault.openWithPassphrase(second.header, "green ladder salt wind".toCharArray())
         assertEquals(listOf(first.header.vaultId), opened.oldKeys.map { it.vaults.first().header.vaultId })
-        // The stored key is now the folder's vault's.
+        // Until the files are in, the stored key is the only one to them.
+        assertNotNull(keys.load(first.header.vaultId))
+        vault.bringIn(opened.state, opened.oldKeys)
         assertNotNull(keys.load(second.header.vaultId))
         assertNull(keys.load(first.header.vaultId))
+    }
+
+    @Test fun aRecoveryKeyUnlockBringsInWithThisPhonesOldKeyToo() {
+        val keys = phoneKeys()
+        afterTheSync()
+        val vault = KeyVault(disk, keys) { testKdf() }
+        val opened = vault.openWithRecoveryKey(second.header, second.recoveryKey!!)
+        assertEquals(1, opened.oldKeys.size)
+        vault.bringIn(opened.state, opened.oldKeys)
+        assertNotNull(opens("friends/ana.json", second.key))
+        assertNotNull(keys.load(second.header.vaultId))
+    }
+
+    /** The folder failing every write after the first [allowed]. */
+    private class FailingAfter(private val inner: FolderFs, private var allowed: Int) : FolderFs by inner {
+        override fun writeFile(path: String, data: String) {
+            if (allowed-- <= 0) throw FolderException(FolderError.WRITE_FAILED)
+            inner.writeFile(path, data)
+        }
+    }
+
+    @Test fun aBringInThatStopsPartWayLosesNothingAndFinishesNextTime() {
+        val keys = phoneKeys()
+        afterTheSync()
+        put("friends/bo.json", first.key, """{"id":"bo","name":"Bo"}""")
+        // settings.json, then the two lists, then the first record fails.
+        val stopping = KeyVault(FailingAfter(disk, 3), keys) { testKdf() }
+        val opened = stopping.openWithPassphrase(second.header, "green ladder salt wind".toCharArray())
+        assertThrows(FolderException::class.java) { stopping.bringIn(opened.state, opened.oldKeys) }
+        // Every record is listed before any moved, and the phone still holds the key to the rest.
+        assertEquals(setOf("ana", "bo"), ids("friend_index.json"))
+        assertNotNull(opens("friends/ana.json", first.key))
+        assertNotNull(keys.load(first.header.vaultId))
+
+        val vault = KeyVault(disk, keys) { testKdf() }
+        val again = vault.openWithPassphrase(second.header, "green ladder salt wind".toCharArray())
+        vault.bringIn(again.state, again.oldKeys)
+        assertTrue(OldVaults(disk).waiting(second.key).isEmpty())
+        assertEquals(setOf("ana", "bo"), ids("friend_index.json"))
+        assertNotNull(keys.load(second.header.vaultId))
+    }
+
+    @Test fun aLargeDirectoryIsReadInBatches() {
+        afterTheSync()
+        for (i in 1..(CachedStore.READ_BATCH * 2 + 5)) put("avatars/f$i.b64", first.key, "QUJD")
+        var largest = 0
+        val counting = object : FolderFs by disk {
+            override fun readFiles(paths: List<String>): Map<String, String> { largest = maxOf(largest, paths.size); return disk.readFiles(paths) }
+        }
+        OldVaults(counting).bringIn(first.key, second.key)
+        assertTrue("largest read: $largest", largest <= CachedStore.READ_BATCH)
+        assertTrue(OldVaults(disk).waiting(second.key).isEmpty())
     }
 
     @Test fun theSamePassphraseOnBothPhonesOpensTheOldVaultToo() {

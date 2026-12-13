@@ -94,6 +94,36 @@ class VaultSessionTest {
         assertEquals("folder calls that overlapped", 0, raw.overlaps.get())
     }
 
+    /** Runs [then] once, right after the first write of [path]. */
+    private class AfterWriteOf(private val inner: FolderFs, private val path: String) : FolderFs by inner {
+        var then: (() -> Unit)? = null
+        override fun writeFile(path: String, data: String) {
+            inner.writeFile(path, data)
+            if (path == this.path) then?.also { then = null }?.invoke()
+        }
+    }
+
+    @Test fun aSaveDuringABringInKeepsTheBroughtPeopleListed() = runBlocking {
+        val raw = AfterWriteOf(disk, "friend_index.json")
+        val phone = Install(raw = raw)
+        phone.coldStart()
+        phone.setUp()
+        val other = Vault.create("other phone".toCharArray(), withRecoveryKey = false, kdf = testKdf())
+        disk.disk["amicorum-vault.sync-conflict-20261213-120000-Q7NWPH2.json"] = Vault.encode(other.header)
+        disk.disk["friends/ana.json"] = FileCipher.seal(other.key, "friends/ana.json", """{"id":"ana","name":"Ana"}""")
+        assertTrue(phone.vault.checkOldVaults())
+        // The owner saves someone just as the bring-in has written the list: that save queues the
+        // cached list, which does not have Ana yet.
+        raw.then = { phone.records.saveFriend(Friend(id = "cara", name = "Cara")) }
+        assertEquals(1, phone.vault.bringInOldVault("other phone", isRecoveryKey = false))
+        phone.store.flushWrites()
+        assertEquals(setOf("Ana", "Cara"), phone.records.listFriends().map { it.name }.toSet())
+        // And on disk, as the next start reads it.
+        val again = Install(phone.phone)
+        again.coldStart()
+        assertEquals(setOf("Ana", "Cara"), again.records.listFriends().map { it.name }.toSet())
+    }
+
     @Test fun beforeSetupNothingIsWrittenAndAfterItEverythingIsEncrypted() = runBlocking {
         val phone = Install()
         phone.coldStart()

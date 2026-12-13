@@ -335,6 +335,20 @@ open class StorageTest {
         assertEquals(0, r.pending.size)
     }
 
+    @Test fun aRecordUnderAnotherVaultsKeyIsNotOverwrittenByItsConflictCopy() = runBlocking {
+        assumeTrue("plain files have no other key", sealedByAnotherVault("x", "x") != null)
+        // The other vault wrote the record last, so its version holds the name; this vault's is the copy.
+        val theirs = sealedByAnotherVault("friends/f1.json", friend("f1", "name" to "theirs", "updatedAt" to 400).toString())!!
+        fs.disk["friends/f1.json"] = theirs
+        put(conflict("f1"), friend("f1", "name" to "ours", "updatedAt" to 300))
+        put("friend_index.json", listOf("f1"))
+        val r = conflicts.check()
+        // Both wait for that vault's key; the scan settles them once it is brought in.
+        assertEquals(theirs, fs.disk["friends/f1.json"])
+        assertTrue(conflict("f1") in fs.disk)
+        assertEquals(0, r.autoResolved)
+    }
+
     // ── adopting a picked folder ─────────────────────────────────────────────
 
     @Test fun adoptAnEmptyFolderReceivesEverythingInMemory() = runBlocking {

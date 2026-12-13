@@ -148,22 +148,26 @@ class KeyVault(
     class Opened(val state: VaultState.Unlocked, val oldKeys: List<OldKey>)
 
     /**
-     * As [unlockWithPassphrase], and before this phone's stored key is replaced, collects the keys
-     * of the folder's other vaults: the stored key, when it is one of theirs (this phone's own
-     * earlier vault), or [passphrase], when the owner used one passphrase on both phones.
+     * As [unlockWithPassphrase], and collects the keys of the folder's other vaults: the stored
+     * key, when it is one of theirs (this phone's own earlier vault), or [passphrase], when the
+     * owner used one passphrase on both phones. When it finds any, the stored key is left as it
+     * is until [bringIn] has finished: it may be the only key to what has not moved yet.
      */
     fun openWithPassphrase(header: VaultHeader, passphrase: CharArray): Opened {
         val key = Vault.unlockWithPassphrase(header, passphrase)
         val old = oldKeys(header) { h -> deviceKeys.load(h.vaultId) ?: tryOrNull { Vault.unlockWithPassphrase(h, passphrase) } }
-        return Opened(keep(header, key), old)
+        return opened(header, key, old)
     }
 
-    /** As [unlockWithRecoveryKey]; only this phone's stored key can open another vault here. */
+    /** As [openWithPassphrase]; only this phone's stored key can open another vault here. */
     fun openWithRecoveryKey(header: VaultHeader, recoveryKey: String): Opened {
         val key = Vault.unlockWithRecoveryKey(header, recoveryKey)
         val old = oldKeys(header) { h -> deviceKeys.load(h.vaultId) }
-        return Opened(keep(header, key), old)
+        return opened(header, key, old)
     }
+
+    private fun opened(header: VaultHeader, key: DataKey, old: List<OldKey>) =
+        Opened(if (old.isEmpty()) keep(header, key) else VaultState.Unlocked(header, key), old)
 
     /** The folder's other vaults' headers. */
     fun oldVaults(current: VaultHeader): List<OldVault> = olds.list(current)
@@ -189,7 +193,9 @@ class KeyVault(
 
     /**
      * Re-encrypts the files of each vault in [old] under [current]'s key, keeps their headers under
-     * the merged name, and destroys the old keys. Returns the record ids brought in, per directory.
+     * the merged name, then keeps [current]'s key on this phone, and destroys the old keys. Returns
+     * the record ids brought in, per directory. When it throws, the stored key is unchanged, so an
+     * unlock that found it asks again on the next start and carries on from where this stopped.
      */
     fun bringIn(current: VaultState.Unlocked, old: List<OldKey>): Map<String, List<String>> {
         val brought = LinkedHashMap<String, MutableList<String>>()
@@ -198,6 +204,7 @@ class KeyVault(
                 for ((dir, ids) in olds.bringIn(o.key, current.key)) brought.getOrPut(dir) { ArrayList() } += ids
                 olds.markBroughtIn(o.vaults)
             }
+            keep(current.header, current.key)
         } finally {
             old.forEach { it.key.destroy() }
         }

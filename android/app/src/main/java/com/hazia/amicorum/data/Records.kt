@@ -179,14 +179,16 @@ class Records(
 
     /**
      * After another vault's records were brought in (SPEC D-R44), each phone's starter tags are
-     * there twice. Of tags with one name, those no friend uses go, keeping the oldest when none is
-     * used; two used tags of one name both stay. Returns how many went.
+     * there twice. Of tags with one name, one of them among [brought], those no friend uses go,
+     * keeping the oldest when none is used; two used tags of one name both stay. The owner's own
+     * same-named tags, with none brought in beside them, are left alone. Returns how many went.
      */
-    fun dropDuplicateTags(): Int {
+    fun dropDuplicateTags(brought: Set<String>): Int {
+        if (brought.isEmpty()) return 0
         val used = listFriends().flatMapTo(HashSet()) { it.tags }
         var dropped = 0
         for (same in listTags().groupBy { it.name.trim().lowercase() }.values) {
-            if (same.size < 2) continue
+            if (same.size < 2 || same.none { it.id in brought }) continue
             val keep = same.filter { it.id in used }.ifEmpty { listOf(same.minBy { it.id }) }
             for (t in same) if (t !in keep) { deleteTag(t.id); dropped++ }
         }
