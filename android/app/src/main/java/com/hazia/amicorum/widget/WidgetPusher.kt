@@ -49,9 +49,9 @@ class WidgetPusher(
             // commit(), not apply(): the tick's process may end as soon as it returns.
             widgetPrefs(context).edit()
                 .putString(WIDGET_PREFS_KEY, summaries)
-                .putString(WIDGET_THEME_KEY, theme)
                 .putString(WIDGET_PUSHED_DAY_KEY, localDateISO(now))
-                .apply { if (shut == null) remove(WIDGET_CLOSED_KEY) else putString(WIDGET_CLOSED_KEY, shut.name) }
+                // While shut the settings are not loaded either: the widgets keep the owner's skin.
+                .apply { if (shut == null) remove(WIDGET_CLOSED_KEY).putString(WIDGET_THEME_KEY, theme) else putString(WIDGET_CLOSED_KEY, shut.name) }
                 .commit()
         }
         scope.launch { update(context) }

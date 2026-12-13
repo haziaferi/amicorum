@@ -59,8 +59,11 @@ class VaultSessionTest {
     /** How many times reminders were rebuilt; a rebuild from an empty cache cancels every alarm. */
     private var reschedules = 0
     private var pushes = 0
+    /** What the widgets were told at each push, read as WidgetPusher reads it, once [watch] is set. */
+    private val seen = ArrayList<Closed?>()
+    private var watch: (() -> Closed?)? = null
     private val effects = object : DataEffects {
-        override fun pushWidgets() { pushes++ }
+        override fun pushWidgets() { pushes++; watch?.let { seen += it() } }
         override fun rescheduleReminders() { reschedules++ }
     }
 
@@ -281,6 +284,8 @@ class VaultSessionTest {
         assertEquals("cold start rebuilt reminders from an empty folder", 0, reschedules)
         assertEquals(RefreshResult.Skipped, other.session.refreshFromDisk())
         assertEquals(0, reschedules)
+        other.session.resumed() // opening the app to unlock it resumes it first
+        assertEquals("a resume rebuilt reminders from an empty folder", 0, reschedules)
     }
 
     // SPEC R45: a phone that cannot open the folder's data repaints the widgets (to say why) at
@@ -289,15 +294,53 @@ class VaultSessionTest {
         Install().apply { coldStart(); records.saveFriend(Friend(id = "ana1", name = "Ana")); setUp() }
         val other = Install()
         reschedules = 0; pushes = 0
+        watch = { other.vault.closed }
         other.coldStart()
         assertEquals(Closed.LOCKED, other.vault.closed)
-        assertTrue("widgets repainted", pushes > 0)
+        assertEquals("widgets told it is locked", Closed.LOCKED, seen.last())
         assertEquals(0, reschedules)
 
         disk.disk[Vault.HEADER_PATH] = "{}" // a header this version does not know
         val third = Install()
+        watch = { third.vault.closed }
         third.coldStart()
         assertEquals(Closed.FOLDER, third.vault.closed)
+        assertEquals(Closed.FOLDER, seen.last())
+    }
+
+    // R45: the unlock's own push must read the vault as open, or the widgets stay "locked".
+    @Test fun theWidgetsNameEveryoneOnceTheVaultIsUnlocked() = runBlocking {
+        Install().apply { coldStart(); records.saveFriend(Friend(id = "ana1", name = "Ana")); setUp() }
+        val other = Install()
+        other.coldStart()
+        val header = (other.vault.state.value as VaultState.NeedsSecret).header
+        watch = { other.vault.closed }
+        other.vault.unlockWithPassphrase(header, "blue kettle moss river".toCharArray())
+        assertEquals(null, seen.last())
+        assertEquals(setOf("Ana"), other.records.listFriends().map { it.name }.toSet())
+    }
+
+    // R45: a look at the folder that finds the vault shut repaints the widgets, not only cold start.
+    @Test fun aRefreshThatFindsTheVaultShutRepaintsTheWidgets() = runBlocking {
+        Install().apply { coldStart(); setUp() }
+        val other = Install()
+        watch = { other.vault.closed }
+        other.vault.refresh()
+        assertEquals(listOf(Closed.LOCKED), seen)
+    }
+
+    // R45: a failure reading the vault reads as a folder problem, never as no folder, where a
+    // press would find no one and be lost without a word.
+    @Test fun aVaultThatCannotBeReadIsShutNotAbsent() = runBlocking {
+        Install().apply { coldStart(); setUp() }
+        val failing = object : FolderFs by disk {
+            override fun readFile(path: String): String =
+                if (path == Vault.HEADER_PATH) throw IllegalStateException("provider fault") else disk.readFile(path)
+        }
+        val other = Install(raw = failing)
+        other.coldStart()
+        assertTrue(other.vault.state.value is VaultState.Unavailable)
+        assertEquals(Closed.FOLDER, other.vault.closed)
     }
 
     @Test fun aFailedLoadAfterUnlockLeavesTheStoreReadOnly() = runBlocking {

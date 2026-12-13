@@ -136,7 +136,7 @@ class LogReachOutAction : ActionCallback {
                 is TickOutcome.AlreadyLogged -> toast(app, "Already logged — nice.")
                 TickOutcome.ReadOnly -> {
                     undo(app, mark)
-                    container.records.pushWidgets() // the widget now says why, if the data is shut
+                    container.records.pushWidgets() // with the data shut the widgets now say why; read-only, a no-op
                     toast(app, COULD_NOT_SAVE)
                 }
                 TickOutcome.Locked -> {

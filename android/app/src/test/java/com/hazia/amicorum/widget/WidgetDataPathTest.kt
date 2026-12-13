@@ -128,11 +128,22 @@ class WidgetDataPathTest {
         assertEquals("Locked", emptyLabel(emptyList(), short = true, closed = Closed.LOCKED))
         shut = Closed.FOLDER
         records.pushWidgets()
-        assertEquals("Can’t read the sync folder. Tap to check.", emptyLabel(summaries(), closed = readWidgetState(context).closed))
+        assertEquals("Tap to check the sync folder.", emptyLabel(summaries(), closed = readWidgetState(context).closed))
         shut = null
         records.pushWidgets()
         assertEquals(listOf("ana"), summaries().map { it.id })
         assertNull(prefs(WIDGET_CLOSED_KEY))
+    }
+
+    // While shut the settings are not loaded: the widgets keep the owner's skin, not the default.
+    @Test fun aClosedVaultKeepsTheWidgetsSkin() {
+        records.saveSettings(records.getSettings().copy(skin = "lavender", mode = "dark"))
+        records.pushWidgets()
+        val worn = readWidgetTheme(context)
+        shut = Closed.LOCKED
+        records.saveSettings(com.hazia.amicorum.domain.Settings()) // what a shut store reads
+        records.pushWidgets()
+        assertEquals(worn, readWidgetTheme(context))
     }
 
     @Test fun aWriteThatFindsNoFolderClearsTheGrant() = runBlocking {

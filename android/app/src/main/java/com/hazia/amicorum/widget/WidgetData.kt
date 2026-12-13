@@ -181,7 +181,7 @@ fun openFriendAction(context: Context, friend: FriendSummary?): Action =
  */
 fun emptyLabel(friends: List<FriendSummary>, short: Boolean = false, closed: Closed? = null): String = when {
     closed == Closed.LOCKED -> if (short) "Locked" else "Amicorum is locked. Tap to unlock."
-    closed == Closed.FOLDER -> if (short) "Tap to check" else "Can’t read the sync folder. Tap to check."
+    closed == Closed.FOLDER -> if (short) "Tap to check" else "Tap to check the sync folder."
     friends.isNotEmpty() -> "Everyone's paused"
     short -> "Add someone"
     else -> "Add someone to think of"

@@ -77,6 +77,16 @@ class SyncSession(
         return StartResult(readOnly = false)
     }
 
+    /**
+     * Every resume, after cold start: an exact-alarm or notification grant made in Settings
+     * lands only when the user comes back, and the widgets' day codes ("9d") roll over. As at
+     * start, a vault this phone has not opened leaves the reminders as they were (SPEC R41).
+     */
+    fun resumed() {
+        if (!holdsUnopenedData()) records.rescheduleReminders()
+        records.pushWidgets()
+    }
+
     /** Pull-to-refresh: waits for in-flight writes, reloads, re-pushes, then scans. */
     suspend fun refreshFromDisk(): RefreshResult {
         // A vault this phone has not opened reads as empty: reloading would empty the cache, and
