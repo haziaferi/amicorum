@@ -26,6 +26,9 @@ internal object FileCipher {
         return path.substring(0, slash + 1) + m.groupValues[1] + "." + m.groupValues[2]
     }
 
+    /** True when [stored] is some key's ciphertext, whichever key. */
+    fun isSealed(stored: String): Boolean = stored.trimStart().startsWith(MAGIC)
+
     private fun aad(path: String) = "amicorum/v1/file/${canonicalPath(path)}".toByteArray(Charsets.UTF_8)
 
     fun seal(key: DataKey, path: String, text: String): String =
@@ -67,7 +70,10 @@ class EncryptingFolder(private val inner: FolderFs, private val key: DataKey) : 
         if (isHeader(path)) throw FolderException(FolderError.READ_FAILED, "$path is the vault header")
         val stored = inner.readFile(path)
         return FileCipher.open(key, path, stored)
-            ?: throw FolderException(FolderError.READ_FAILED, "$path does not open with this vault's key")
+            ?: throw FolderException(
+                if (FileCipher.isSealed(stored)) FolderError.OTHER_KEY else FolderError.READ_FAILED,
+                "$path does not open with this vault's key",
+            )
     }
 
     override fun readFiles(paths: List<String>): Map<String, String> {

@@ -118,6 +118,14 @@ class CachedStore(
 
     // ── the folder, one call at a time ───────────────────────────────────────
 
+    /**
+     * Runs [block] on this store's folder thread, between its own calls, for code that reaches the
+     * same folder another way (the vault's raw view of it). A listing taken in the middle of one
+     * of this store's writes would find the write's ".bak" alone and put it back as a crashed
+     * write's (`SafFolder.recoverInterrupted`), and the write's own move would then collide.
+     */
+    suspend fun <T> onFolderThread(block: () -> T): T = withContext(io) { block() }
+
     suspend fun fsWrite(path: String, text: String) = withContext(io) { fs.writeFile(path, text) }
     suspend fun fsRead(path: String): String = withContext(io) { fs.readFile(path) }
     suspend fun fsDelete(path: String) = withContext(io) {
@@ -192,6 +200,13 @@ class CachedStore(
         }
         return parseJson(text)
     }
+
+    /**
+     * True when [path] is encrypted under another vault's key. Such a file is never "unreadable,
+     * nothing to salvage": that vault's key may still bring it in (SPEC D-R44).
+     */
+    suspend fun isOtherVaultsFile(path: String): Boolean =
+        try { fsRead(path); false } catch (e: FolderException) { e.code == FolderError.OTHER_KEY } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
 
     /** Record ids in a directory, from the file names; throws if the listing fails. */
     suspend fun listRecordIds(dir: String): List<String> =

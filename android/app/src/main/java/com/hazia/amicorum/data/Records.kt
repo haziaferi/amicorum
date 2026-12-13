@@ -177,6 +177,22 @@ class Records(
         if (touched) { pushWidgets(); rescheduleReminders() }
     }
 
+    /**
+     * After another vault's records were brought in (SPEC D-R44), each phone's starter tags are
+     * there twice. Of tags with one name, those no friend uses go, keeping the oldest when none is
+     * used; two used tags of one name both stay. Returns how many went.
+     */
+    fun dropDuplicateTags(): Int {
+        val used = listFriends().flatMapTo(HashSet()) { it.tags }
+        var dropped = 0
+        for (same in listTags().groupBy { it.name.trim().lowercase() }.values) {
+            if (same.size < 2) continue
+            val keep = same.filter { it.id in used }.ifEmpty { listOf(same.minBy { it.id }) }
+            for (t in same) if (t !in keep) { deleteTag(t.id); dropped++ }
+        }
+        return dropped
+    }
+
     // ── groups ───────────────────────────────────────────────────────────────
 
     fun listGroups(): List<Group> = store.ids(Keys.GROUP_INDEX).mapNotNull(::getGroup)

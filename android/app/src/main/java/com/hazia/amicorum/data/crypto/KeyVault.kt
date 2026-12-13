@@ -137,6 +137,82 @@ class KeyVault(
         return VaultState.Unlocked(header, current.key)
     }
 
+    // ── other vaults in the folder (SPEC D-R44) ──────────────────────────────
+
+    private val olds = OldVaults(raw)
+
+    /** Another vault's key, for its copies of the header in the folder. */
+    class OldKey(val vaults: List<OldVault>, val key: DataKey)
+
+    /** An unlock, with the keys of other vaults in the folder that it found on the way. */
+    class Opened(val state: VaultState.Unlocked, val oldKeys: List<OldKey>)
+
+    /**
+     * As [unlockWithPassphrase], and before this phone's stored key is replaced, collects the keys
+     * of the folder's other vaults: the stored key, when it is one of theirs (this phone's own
+     * earlier vault), or [passphrase], when the owner used one passphrase on both phones.
+     */
+    fun openWithPassphrase(header: VaultHeader, passphrase: CharArray): Opened {
+        val key = Vault.unlockWithPassphrase(header, passphrase)
+        val old = oldKeys(header) { h -> deviceKeys.load(h.vaultId) ?: tryOrNull { Vault.unlockWithPassphrase(h, passphrase) } }
+        return Opened(keep(header, key), old)
+    }
+
+    /** As [unlockWithRecoveryKey]; only this phone's stored key can open another vault here. */
+    fun openWithRecoveryKey(header: VaultHeader, recoveryKey: String): Opened {
+        val key = Vault.unlockWithRecoveryKey(header, recoveryKey)
+        val old = oldKeys(header) { h -> deviceKeys.load(h.vaultId) }
+        return Opened(keep(header, key), old)
+    }
+
+    /** The folder's other vaults' headers. */
+    fun oldVaults(current: VaultHeader): List<OldVault> = olds.list(current)
+
+    /** Files waiting under another vault's key; [skip] leaves out paths known to open. */
+    fun waitingFiles(current: VaultState.Unlocked, skip: (String) -> Boolean): List<String> = olds.waiting(current.key, skip)
+
+    /**
+     * Which of [old] (from [oldVaults]) [secret] opens, a passphrase or a recovery key, with their
+     * keys. Reads nothing from the folder, so the caller can run its Argon2 anywhere.
+     */
+    fun openOld(old: List<OldVault>, secret: String, isRecoveryKey: Boolean): List<OldKey> = keysFor(old) { h ->
+        tryOrNull { if (isRecoveryKey) Vault.unlockWithRecoveryKey(h, secret) else Vault.unlockWithPassphrase(h, secret.toCharArray()) }
+    }
+
+    /** True when [passphrase] opens another vault in the folder: likely this phone's earlier one. */
+    fun opensOldVault(current: VaultHeader, passphrase: CharArray): Boolean =
+        oldKeys(current) { h -> tryOrNull { Vault.unlockWithPassphrase(h, passphrase) } }.onEach { it.key.destroy() }.isNotEmpty()
+
+    /** True when this phone's stored key is for another vault in the folder: the vault it used was replaced. */
+    fun replacedThisPhonesVault(current: VaultHeader): Boolean =
+        oldKeys(current) { h -> deviceKeys.load(h.vaultId) }.onEach { it.key.destroy() }.isNotEmpty()
+
+    /**
+     * Re-encrypts the files of each vault in [old] under [current]'s key, keeps their headers under
+     * the merged name, and destroys the old keys. Returns the record ids brought in, per directory.
+     */
+    fun bringIn(current: VaultState.Unlocked, old: List<OldKey>): Map<String, List<String>> {
+        val brought = LinkedHashMap<String, MutableList<String>>()
+        try {
+            for (o in old) {
+                for ((dir, ids) in olds.bringIn(o.key, current.key)) brought.getOrPut(dir) { ArrayList() } += ids
+                olds.markBroughtIn(o.vaults)
+            }
+        } finally {
+            old.forEach { it.key.destroy() }
+        }
+        return brought
+    }
+
+    private fun oldKeys(current: VaultHeader, open: (VaultHeader) -> DataKey?): List<OldKey> = keysFor(olds.list(current), open)
+
+    private fun keysFor(old: List<OldVault>, open: (VaultHeader) -> DataKey?): List<OldKey> =
+        old.groupBy { it.header.vaultId }.mapNotNull { (_, copies) ->
+            open(copies.first().header)?.let { OldKey(copies, it) }
+        }
+
+    private inline fun tryOrNull(block: () -> DataKey): DataKey? = try { block() } catch (_: WrongSecretException) { null }
+
     /** Drops this phone's copy of the key; the passphrase or recovery key is needed again. */
     fun forgetOnThisDevice() = deviceKeys.clear()
 

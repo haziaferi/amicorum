@@ -32,12 +32,13 @@ class VaultSessionTest {
     private inner class Install(
         val phone: Phone = Phone(),
         io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
+        raw: FolderFs = disk,
     ) {
-        val folder = VaultFolder(disk)
+        val folder = VaultFolder(raw)
         val store = CachedStore(folder)
         val records = Records(store).also { it.effects = effects }
         val session = SyncSession(store, records, Conflicts(store, records), folderChanged = { vault.refresh() }, holdsUnopenedData = { vault.holdsUnopenedData })
-        val vault = VaultSession(folder, KeyVault(disk, DeviceKeyFile(phone.keyFile, phone.wrap)) { testKdf() }, records, io)
+        val vault = VaultSession(folder, KeyVault(raw, DeviceKeyFile(phone.keyFile, phone.wrap)) { testKdf() }, records, io)
         val backup = Backup(store, records, folder::openCopy) { "t1" }
 
         suspend fun coldStart() { vault.refresh(); session.start() }
@@ -58,6 +59,40 @@ class VaultSessionTest {
     }
 
     private fun plainTextOnDisk(): List<String> = disk.disk.filter { (path, text) -> path != Vault.HEADER_PATH && !text.startsWith(FileCipher.MAGIC) }.keys.toList()
+
+    /**
+     * Counts calls that overlap. On a real folder an overlap is a listing in the middle of a
+     * write's swap, which takes the write's ".bak" for a crashed one (SafFolder.recoverInterrupted).
+     */
+    private class OneAtATime(private val inner: FolderFs) : FolderFs by inner {
+        private val busy = java.util.concurrent.atomic.AtomicInteger()
+        val overlaps = java.util.concurrent.atomic.AtomicInteger()
+        private fun <T> one(block: () -> T): T {
+            if (busy.incrementAndGet() > 1) overlaps.incrementAndGet()
+            try { Thread.sleep(2); return block() } finally { busy.decrementAndGet() }
+        }
+        override fun writeFile(path: String, data: String) = one { inner.writeFile(path, data) }
+        override fun readFile(path: String) = one { inner.readFile(path) }
+        override fun readFiles(paths: List<String>) = one { inner.readFiles(paths) }
+        override fun deleteFile(path: String) = one { inner.deleteFile(path) }
+        override fun readdir(path: String) = one { inner.readdir(path) }
+    }
+
+    @Test fun lookingForAnotherVaultNeverOverlapsTheStoresOwnWrites() = runBlocking {
+        val raw = OneAtATime(disk)
+        val phone = Install(io = Dispatchers.IO, raw = raw)
+        phone.coldStart()
+        phone.setUp()
+        // Another vault's header, so each look lists every directory.
+        disk.disk["amicorum-vault.sync-conflict-20261213-120000-Q7NWPH2.json"] =
+            Vault.encode(Vault.create("other phone".toCharArray(), withRecoveryKey = false, kdf = testKdf()).header)
+        raw.overlaps.set(0)
+        val looks = launch(Dispatchers.IO) { repeat(20) { phone.vault.checkOldVaults() } }
+        repeat(30) { phone.records.saveFriend(Friend(id = "f$it", name = "F $it")) }
+        looks.join()
+        phone.store.flushWrites()
+        assertEquals("folder calls that overlapped", 0, raw.overlaps.get())
+    }
 
     @Test fun beforeSetupNothingIsWrittenAndAfterItEverythingIsEncrypted() = runBlocking {
         val phone = Install()

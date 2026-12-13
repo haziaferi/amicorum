@@ -182,19 +182,31 @@ fun VaultSteps(
                 onClosed()
             },
         )
-        is VaultStep.Unlock -> UnlockSheet(
-            onDismiss = ::close,
-            onPassphrase = { passphrase ->
-                try { vault.unlockWithPassphrase(current.header, passphrase) } finally { passphrase.fill('\u0000') }
-                Toaster.show("Unlocked — this phone will remember it")
-                onClosed()
-            },
-            onRecoveryKey = { key ->
-                vault.unlockWithRecoveryKey(current.header, key)
-                Toaster.show(RECOVERY_UNLOCKED)
-                onClosed()
-            },
-        )
+        is VaultStep.Unlock -> {
+            // This phone's own vault was replaced by one made on another device (SPEC D-R44).
+            var replaced by remember(current.header) { mutableStateOf(false) }
+            LaunchedEffect(current.header) { replaced = vault.replacedThisPhonesVault(current.header) }
+            UnlockSheet(
+                intro = if (replaced) REPLACED_INTRO else UNLOCK_INTRO,
+                onDismiss = ::close,
+                onPassphrase = { passphrase ->
+                    val brought = try {
+                        vault.unlockWithPassphrase(current.header, passphrase)
+                    } catch (e: WrongSecretException) {
+                        throw if (vault.opensOldVault(current.header, passphrase)) OldPassphraseException() else e
+                    } finally {
+                        passphrase.fill('\u0000')
+                    }
+                    Toaster.show(if (brought > 0) broughtIn(brought) else "Unlocked — this phone will remember it")
+                    onClosed()
+                },
+                onRecoveryKey = { key ->
+                    val brought = vault.unlockWithRecoveryKey(current.header, key)
+                    Toaster.show(if (brought > 0) broughtIn(brought) else RECOVERY_UNLOCKED)
+                    onClosed()
+                },
+            )
+        }
         is VaultStep.Info -> FolderStateSheet(
             state = current.state,
             onDismiss = ::close,
@@ -216,6 +228,25 @@ private fun firstStep(state: VaultState): VaultStep = when (state) {
  * change the passphrase yet (R34), so it promises none; short, as a plain toast stays 2.6 s.
  */
 internal const val RECOVERY_UNLOCKED = "Unlocked — this phone will remember it. Keep your recovery key."
+
+// ── another vault in the folder (SPEC D-R44) ─────────────────────────────────
+
+internal const val UNLOCK_INTRO =
+    "This folder holds Amicorum data from another device or an earlier install. Unlock it once; this phone keeps its own key after that, so you won’t be asked again."
+
+/** This phone's vault was replaced by one set up on another device before the sync met. */
+internal const val REPLACED_INTRO =
+    "Another phone or tablet set up its own vault in this folder, and your sync app made it the folder’s. Unlock it with the passphrase chosen there; what this phone saved before moves into it."
+
+internal const val OLD_PASSPHRASE =
+    "That’s the passphrase of the vault this phone used before. Use the one chosen on your other device."
+
+internal const val OLD_VAULT_BANNER = "Some of your data is still locked under another device’s vault. Tap to bring it in."
+
+internal fun broughtIn(people: Int) = "Unlocked — " + (if (people == 1) "1 person" else "$people people") + " from your earlier vault moved in"
+
+/** The passphrase typed opens the folder's other vault, not its current one. */
+internal class OldPassphraseException : Exception(OLD_PASSPHRASE)
 
 /** Downloads on the phone's own storage, where Save as file starts. */
 internal val DOWNLOADS_DOCUMENT: Uri =
@@ -296,6 +327,8 @@ private suspend fun guarded(action: suspend () -> Unit, wrong: String, onError: 
         throw e
     } catch (_: WrongSecretException) {
         onError(wrong)
+    } catch (_: OldPassphraseException) {
+        onError(OLD_PASSPHRASE)
     } catch (e: Exception) {
         logError("vault step failed", e)
         onError("Something went wrong reading the folder. Try again in a moment.")
@@ -305,7 +338,7 @@ private suspend fun guarded(action: suspend () -> Unit, wrong: String, onError: 
 /**
  * Asked before a new vault is made in an empty folder. A second phone whose sync app has not
  * copied the folder yet also sees it empty; a vault made there would hide the first phone's
- * data behind a header of its own (SPEC Q-R44).
+ * data behind a header of its own (SPEC D-R44).
  */
 @Composable
 private fun OtherDeviceSheet(onDismiss: () -> Unit, onFirst: () -> Unit, onOther: () -> Unit) {
@@ -465,7 +498,7 @@ private fun CheckKeySheet(onDismiss: () -> Unit, onShowAgain: () -> Unit, onChec
 }
 
 @Composable
-private fun UnlockSheet(onDismiss: () -> Unit, onPassphrase: suspend (CharArray) -> Unit, onRecoveryKey: suspend (String) -> Unit) {
+private fun UnlockSheet(intro: String, onDismiss: () -> Unit, onPassphrase: suspend (CharArray) -> Unit, onRecoveryKey: suspend (String) -> Unit) {
     var useKey by remember { mutableStateOf(false) }
     var value by remember(useKey) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -480,7 +513,7 @@ private fun UnlockSheet(onDismiss: () -> Unit, onPassphrase: suspend (CharArray)
         }
     }
     AppSheet("Unlock this folder", onDismiss, focusTitle = false, secure = true) {
-        SheetIntro("This folder holds Amicorum data from another device or an earlier install. Unlock it once; this phone keeps its own key after that, so you won’t be asked again.")
+        SheetIntro(intro)
         if (useKey) {
             OutlinedTextField(
                 value = value, onValueChange = { value = it; error = null },
@@ -496,6 +529,48 @@ private fun UnlockSheet(onDismiss: () -> Unit, onPassphrase: suspend (CharArray)
         }
         InlineTextButton(if (useKey) "Use the passphrase instead" else "Use the recovery key instead", Modifier.testTag("vault-unlock-switch")) { useKey = !useKey }
         SheetSaveButton(if (busy) "Unlocking…" else "Unlock", Modifier.testTag("vault-unlock"), enabled = value.isNotEmpty() && !busy) { submit() }
+    }
+}
+
+/**
+ * Brings in the files of another vault in the folder (SPEC D-R44) with that vault's passphrase
+ * or recovery key, when neither this phone's stored key nor the unlock's passphrase opened it.
+ */
+@Composable
+fun OldVaultSheet(vault: VaultSession, onClosed: () -> Unit) {
+    var useKey by remember { mutableStateOf(false) }
+    var value by remember(useKey) { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember(useKey) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val submit = {
+        if (value.isNotEmpty() && !busy) scope.launch {
+            busy = true; error = null
+            guarded({
+                val people = vault.bringInOldVault(value, isRecoveryKey = useKey)
+                Toaster.show(if (people == 1) "1 person brought in" else if (people > 1) "$people people brought in" else "Brought in")
+                onClosed()
+            }, if (useKey) "That recovery key doesn’t open the other vault." else "That passphrase doesn’t open the other vault.") { error = it }
+            busy = false
+        }
+    }
+    AppSheet("Bring in your other data", onClosed, focusTitle = false, secure = true) {
+        SheetIntro("This folder also holds data saved under another vault, from a phone or tablet that was set up on its own. Enter that vault’s passphrase or recovery key to move the data into this one. Nothing is deleted either way.")
+        if (useKey) {
+            OutlinedTextField(
+                value = value, onValueChange = { value = it; error = null },
+                modifier = Modifier.fillMaxWidth().testTag("old-vault-key"),
+                label = { Text("Its recovery key") }, singleLine = true, isError = error != null,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                supportingText = error?.let { { Text(it) } },
+            )
+        } else {
+            SecretField(value, { value = it; error = null }, "Its passphrase", "old-vault-passphrase", supporting = error, isError = error != null, imeAction = ImeAction.Done, onDone = { submit() })
+        }
+        InlineTextButton(if (useKey) "Use its passphrase instead" else "Use its recovery key instead", Modifier.testTag("old-vault-switch")) { useKey = !useKey }
+        SheetSaveButton(if (busy) "Bringing it in…" else "Bring it in", Modifier.testTag("old-vault-bring-in"), enabled = value.isNotEmpty() && !busy) { submit() }
     }
 }
 
