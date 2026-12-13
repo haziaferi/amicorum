@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import android.widget.Toast
 import com.hazia.amicorum.AppContainer
+import com.hazia.amicorum.widget.COULD_NOT_SAVE
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -62,7 +63,7 @@ class ReminderReceiver : BroadcastReceiver() {
             try {
                 // The edit reschedules; that pass is awaited too, before the receiver finishes.
                 val out = withTimeoutOrNull(TIMEOUT_MS) {
-                    ReminderActions.perform(container.started, container.records, button, ids)
+                    ReminderActions.perform(container.started, container.records, button, ids, closed = { container.vault.closed })
                         .also { container.reminders.awaitQueued() }
                 }
                 when (out) {
@@ -71,7 +72,9 @@ class ReminderReceiver : BroadcastReceiver() {
                         if (out.names.size == 1) "Next nudge for ${out.names[0]} in a week" else "Next nudges in a week")
                     ActionOutcome.NothingToDo -> ReminderNotifications.dismiss(app, notificationId)
                     // The nudge stays, so the press can be retried once the folder is back.
-                    ActionOutcome.ReadOnly -> toast(app, "Couldn’t save — open Amicorum to check the sync folder")
+                    ActionOutcome.ReadOnly -> toast(app, COULD_NOT_SAVE)
+                    // The nudge stays too: it can be pressed again once the vault is open.
+                    ActionOutcome.Locked -> toast(app, LOCKED_NUDGE)
                     null -> toast(app, "Couldn’t save — try again from the app")
                 }
             } catch (e: Exception) {

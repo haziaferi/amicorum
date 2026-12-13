@@ -98,6 +98,18 @@ class ReminderActionsTest {
         assertEquals(ActionOutcome.Logged("Ana"), job.await())
     }
 
+    // SPEC R45: on a locked phone nothing loaded; the press must say so and keep the nudge, not
+    // read as "nothing to do" and dismiss it.
+    @Test fun aPressWhileTheDataIsShutSavesNothingAndKeepsTheNudge() = runBlocking {
+        for (action in ReminderAction.entries) {
+            assertEquals(ActionOutcome.Locked, ReminderActions.perform(ready, records, action, listOf("gone"), now) { com.hazia.amicorum.data.Closed.LOCKED })
+            assertEquals(ActionOutcome.ReadOnly, ReminderActions.perform(ready, records, action, listOf("f1"), now) { com.hazia.amicorum.data.Closed.FOLDER })
+        }
+        assertTrue(records.getFriend("f1")!!.contacts.isEmpty())
+        assertEquals(null, records.getFriend("f1")!!.snoozedUntil)
+        assertEquals(0, reschedules)
+    }
+
     @Test fun aReadOnlySessionRefusesTheEdit() = runBlocking {
         store.blockWrites()
         val out = ReminderActions.perform(CompletableDeferred(StartResult(readOnly = true)),

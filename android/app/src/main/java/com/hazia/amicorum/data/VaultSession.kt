@@ -23,6 +23,13 @@ import kotlinx.serialization.json.JsonPrimitive
  * opens it, the folder is adopted as a fresh pick is, so its data is loaded and anything made
  * before (the starter tags, people added before setup) is written into it, encrypted.
  */
+/**
+ * Why the data is shut (SPEC R45): [LOCKED], the vault needs its passphrase or recovery key on
+ * this phone; [FOLDER], the folder holds data this phone cannot read as it stands (unreadable,
+ * a header it does not know or is missing, data not yet encrypted), which the app's home explains.
+ */
+enum class Closed { LOCKED, FOLDER }
+
 class VaultSession(
     private val folder: VaultFolder,
     private val vault: KeyVault,
@@ -39,9 +46,14 @@ class VaultSession(
      * alarm and blank every widget until the vault opens.
      */
     val holdsUnopenedData: Boolean
+        get() = closed != null
+
+    /** Why the folder's data is shut on this phone, or null when it is open or there is none. */
+    val closed: Closed?
         get() = when (_state.value) {
-            is VaultState.Unlocked, VaultState.NoFolder, VaultState.NeedsSetup -> false
-            else -> true
+            is VaultState.Unlocked, VaultState.NoFolder, VaultState.NeedsSetup -> null
+            is VaultState.NeedsSecret -> Closed.LOCKED
+            else -> Closed.FOLDER
         }
 
     /**

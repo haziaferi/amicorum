@@ -50,7 +50,7 @@ class AppContainer private constructor(val appContext: Context) {
     /** Takes [records] as a function: the two lazies refer to each other. */
     val reminders: ReminderScheduler by lazy { ReminderScheduler(appContext, { records }) }
     /** The widget summary and theme (SPEC §5); same shape as [reminders]. */
-    val widgets: WidgetPusher by lazy { WidgetPusher(appContext, { records }, appScope) }
+    val widgets: WidgetPusher by lazy { WidgetPusher(appContext, { records }, appScope, closed = { vault.closed }) }
     val conflicts: Conflicts by lazy { Conflicts(store, records) }
     val backup: Backup by lazy { Backup(store, records, vaultFolder::openCopy) { InstallTag.of(appContext) } }
     val session: SyncSession by lazy {

@@ -139,6 +139,25 @@ class ReminderSchedulerTest {
         assertEquals(0, scheduler.currentPlan().size)
     }
 
+    // SPEC R41/R45: a vault this phone can no longer open reads as no folder, so the next rebuild
+    // (the nightly one, or after an update) cancels its nudges; the unlock rebuilds them.
+    @Test fun aClosedVaultsNextRebuildCancelsItsNudges() {
+        val folder = com.hazia.amicorum.data.crypto.VaultFolder(FakeFolder())
+        folder.openWith(com.hazia.amicorum.data.crypto.Vault.create("blue kettle moss river".toCharArray(), withRecoveryKey = false, kdf = com.hazia.amicorum.data.crypto.testKdf()).key)
+        store = CachedStore(folder)
+        records = Records(store)
+        scheduler = ReminderScheduler(context, { records }, executor = { it.run() }, clock = { now })
+        records.effects = CombinedEffects(scheduler)
+        records.saveFriend(ana()); records.saveFriend(bo())
+        runBlocking { store.flushWrites() }
+        assertEquals(2, alarms.size)
+        folder.close()
+        runBlocking { store.refreshGrant() } // as the cold-start load does
+        records.rescheduleReminders()
+        assertEquals(0, alarms.size)
+        assertEquals(0, scheduler.currentPlan().size)
+    }
+
     @Test fun withNotificationsOffNothingIsCancelledOrArmed() {
         records.saveFriend(ana())
         notifications.setNotificationsEnabled(false)

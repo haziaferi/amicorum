@@ -8,6 +8,7 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
 import com.hazia.amicorum.AppContainer
 import com.hazia.amicorum.WIDGET_PREFS_KEY
+import com.hazia.amicorum.data.Closed
 import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.data.StartResult
 import com.hazia.amicorum.domain.addContact
@@ -22,6 +23,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.Instant
 
+/** A tap that could not be saved: the folder did not load, or holds data this phone cannot read. */
+const val COULD_NOT_SAVE = "Couldn’t save — open Amicorum to check the sync folder"
+
+/** A tap on a phone whose vault needs unlocking (SPEC R45): nothing was saved. */
+const val LOCKED_TAP = "Not saved — Amicorum is locked. Open it to unlock, then log it there."
+
 // The id travels as a String: Glance serialises ActionParameters through a Bundle, where a
 // Float does not round-trip exactly.
 val FriendIdKey = ActionParameters.Key<String>("friendId")
@@ -30,8 +37,10 @@ sealed interface TickOutcome {
     data class Logged(val name: String) : TickOutcome
     /** A reach-out within [WidgetTick.DUPLICATE_WINDOW] of this tap is already on the record. */
     data class AlreadyLogged(val name: String) : TickOutcome
-    /** The sync folder did not load: nothing may be written (I6). */
+    /** The sync folder did not load, or holds data this phone cannot read: nothing may be written (I6). */
     data object ReadOnly : TickOutcome
+    /** The vault needs unlocking on this phone; nothing was written (SPEC R45). */
+    data object Locked : TickOutcome
     /** The id is no longer an active friend. */
     data object Gone : TickOutcome
     /** The cold-start load did not finish in time; nothing was written. */
@@ -61,9 +70,17 @@ object WidgetTick {
         id: String,
         now: Instant = Instant.now(),
         waitMs: Long = WAIT_MS,
+        closed: () -> Closed? = { null },
     ): TickOutcome {
         val start = withTimeoutOrNull(waitMs) { started.await() } ?: return TickOutcome.TimedOut
         if (start.readOnly || records.store.writesBlocked) return TickOutcome.ReadOnly
+        // Before the friend is looked up: with the data shut no one loaded, and the tap would
+        // read as someone since deleted.
+        when (closed()) {
+            Closed.LOCKED -> return TickOutcome.Locked
+            Closed.FOLDER -> return TickOutcome.ReadOnly
+            null -> {}
+        }
         val f = records.getFriend(id)?.takeIf { !it.archived } ?: return TickOutcome.Gone
         val last = parseInstant(latestContact(f)?.date)
         if (last != null && Duration.between(last, now).abs() < DUPLICATE_WINDOW) return TickOutcome.AlreadyLogged(f.name)
@@ -109,7 +126,7 @@ class LogReachOutAction : ActionCallback {
         container.appScope.launch { updateAllWidgets(app) }
         withContext(Dispatchers.Main) {
             val out = try {
-                WidgetTick.log(container.started, container.records, id, now)
+                WidgetTick.log(container.started, container.records, id, now, closed = { container.vault.closed })
             } catch (e: Exception) {
                 Log.e("amicorum", "widget reach-out failed", e)
                 null
@@ -119,7 +136,13 @@ class LogReachOutAction : ActionCallback {
                 is TickOutcome.AlreadyLogged -> toast(app, "Already logged — nice.")
                 TickOutcome.ReadOnly -> {
                     undo(app, mark)
-                    toast(app, "Couldn’t save — open Amicorum to check the sync folder")
+                    container.records.pushWidgets() // the widget now says why, if the data is shut
+                    toast(app, COULD_NOT_SAVE)
+                }
+                TickOutcome.Locked -> {
+                    undo(app, mark)
+                    container.records.pushWidgets()
+                    toast(app, LOCKED_TAP)
                 }
                 // The summary named someone since archived or deleted: repaint without them.
                 TickOutcome.Gone -> { undo(app, mark); container.records.pushWidgets() }

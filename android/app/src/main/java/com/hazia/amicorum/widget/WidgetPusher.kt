@@ -1,10 +1,12 @@
 package com.hazia.amicorum.widget
 
 import android.content.Context
+import com.hazia.amicorum.WIDGET_CLOSED_KEY
 import com.hazia.amicorum.WIDGET_PREFS_KEY
 import com.hazia.amicorum.WIDGET_PUSHED_DAY_KEY
 import com.hazia.amicorum.WIDGET_THEME_KEY
 import com.hazia.amicorum.data.CachedStore
+import com.hazia.amicorum.data.Closed
 import com.hazia.amicorum.data.DataEffects
 import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.domain.localDateISO
@@ -31,6 +33,8 @@ class WidgetPusher(
     private val scope: CoroutineScope,
     private val clock: () -> ZonedDateTime = { ZonedDateTime.now() },
     private val update: suspend (Context) -> Unit = ::updateAllWidgets,
+    /** Why the data is shut; then the widgets name no one and say why (SPEC R45). */
+    private val closed: () -> Closed? = { null },
 ) : DataEffects {
     override fun rescheduleReminders() {}
 
@@ -38,7 +42,8 @@ class WidgetPusher(
         val r = records()
         if (r.store.writesBlocked) return
         val now = clock()
-        val summaries = encodeSummaries(summarise(if (r.store.hasGrant) r.activeFriends() else emptyList(), now))
+        val shut = closed()
+        val summaries = encodeSummaries(summarise(if (shut == null && r.store.hasGrant) r.activeFriends() else emptyList(), now))
         val theme = encodeTheme(widgetTheme(r.getSettings()))
         synchronized(widgetPrefsLock) {
             // commit(), not apply(): the tick's process may end as soon as it returns.
@@ -46,6 +51,7 @@ class WidgetPusher(
                 .putString(WIDGET_PREFS_KEY, summaries)
                 .putString(WIDGET_THEME_KEY, theme)
                 .putString(WIDGET_PUSHED_DAY_KEY, localDateISO(now))
+                .apply { if (shut == null) remove(WIDGET_CLOSED_KEY) else putString(WIDGET_CLOSED_KEY, shut.name) }
                 .commit()
         }
         scope.launch { update(context) }

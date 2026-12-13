@@ -30,6 +30,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.hazia.amicorum.R
+import com.hazia.amicorum.data.Closed
 
 class TopThreeWidget : GlanceAppWidget() {
     // Responsive, so a resized widget picks a layout instead of being stretched and clipped:
@@ -51,7 +52,7 @@ class TopThreeWidget : GlanceAppWidget() {
         refreshIfStale(context)
         provideContent {
             val state = currentState<WidgetState>()
-            TopThreeContent(topByWeight(state.friends, 3), state.theme, state.friends)
+            TopThreeContent(topByWeight(state.friends, 3), state.theme, state.friends, state.closed)
         }
     }
 
@@ -62,7 +63,7 @@ class TopThreeWidget : GlanceAppWidget() {
 }
 
 @Composable
-internal fun TopThreeContent(friends: List<FriendSummary>, theme: WidgetTheme, all: List<FriendSummary>) {
+internal fun TopThreeContent(friends: List<FriendSummary>, theme: WidgetTheme, all: List<FriendSummary>, closed: Closed? = null) {
     val context = LocalContext.current
     Column(
         modifier = GlanceModifier
@@ -78,7 +79,7 @@ internal fun TopThreeContent(friends: List<FriendSummary>, theme: WidgetTheme, a
         )
         if (friends.isEmpty()) {
             Text(
-                emptyLabel(all),
+                emptyLabel(all, closed = closed),
                 style = TextStyle(color = fixedColor(theme.text), fontSize = 13.sp),
                 modifier = GlanceModifier.padding(top = 6.dp)
             )

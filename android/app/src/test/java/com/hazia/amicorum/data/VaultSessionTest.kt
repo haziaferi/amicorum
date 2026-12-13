@@ -58,8 +58,9 @@ class VaultSessionTest {
 
     /** How many times reminders were rebuilt; a rebuild from an empty cache cancels every alarm. */
     private var reschedules = 0
+    private var pushes = 0
     private val effects = object : DataEffects {
-        override fun pushWidgets() {}
+        override fun pushWidgets() { pushes++ }
         override fun rescheduleReminders() { reschedules++ }
     }
 
@@ -280,6 +281,23 @@ class VaultSessionTest {
         assertEquals("cold start rebuilt reminders from an empty folder", 0, reschedules)
         assertEquals(RefreshResult.Skipped, other.session.refreshFromDisk())
         assertEquals(0, reschedules)
+    }
+
+    // SPEC R45: a phone that cannot open the folder's data repaints the widgets (to say why) at
+    // cold start, and leaves the reminders as they were.
+    @Test fun aClosedVaultSaysWhyOnTheWidgetsAtColdStart() = runBlocking {
+        Install().apply { coldStart(); records.saveFriend(Friend(id = "ana1", name = "Ana")); setUp() }
+        val other = Install()
+        reschedules = 0; pushes = 0
+        other.coldStart()
+        assertEquals(Closed.LOCKED, other.vault.closed)
+        assertTrue("widgets repainted", pushes > 0)
+        assertEquals(0, reschedules)
+
+        disk.disk[Vault.HEADER_PATH] = "{}" // a header this version does not know
+        val third = Install()
+        third.coldStart()
+        assertEquals(Closed.FOLDER, third.vault.closed)
     }
 
     @Test fun aFailedLoadAfterUnlockLeavesTheStoreReadOnly() = runBlocking {

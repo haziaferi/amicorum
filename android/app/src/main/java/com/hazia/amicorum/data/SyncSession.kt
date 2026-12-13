@@ -45,7 +45,7 @@ class SyncSession(
     private val folderChanged: suspend () -> Unit = {},
     /**
      * True while the folder holds data this phone has not opened (VaultSession.holdsUnopenedData):
-     * cold start and pull-to-refresh then leave reminders and widgets as they were.
+     * cold start then leaves reminders as they were, and pull-to-refresh both reminders and widgets.
      */
     private val holdsUnopenedData: () -> Boolean = { false },
 ) {
@@ -71,10 +71,9 @@ class SyncSession(
         }
         records.seedIfEmpty()
         if (loadFailed) return StartResult(readOnly = true)
-        if (!holdsUnopenedData()) {
-            records.pushWidgets()
-            records.rescheduleReminders()
-        }
+        // With the data shut the widgets show why, naming no one; the reminders are left as they were.
+        records.pushWidgets()
+        if (!holdsUnopenedData()) records.rescheduleReminders()
         return StartResult(readOnly = false)
     }
 

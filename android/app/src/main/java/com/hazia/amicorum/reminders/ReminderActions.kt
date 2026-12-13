@@ -1,5 +1,6 @@
 package com.hazia.amicorum.reminders
 
+import com.hazia.amicorum.data.Closed
 import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.data.StartResult
 import com.hazia.amicorum.domain.SNOOZE_DAYS
@@ -12,13 +13,18 @@ import com.hazia.amicorum.ui.sheets.undoAddedEntry
 import kotlinx.coroutines.Deferred
 import java.time.ZonedDateTime
 
+/** A nudge's button pressed on a phone whose vault needs unlocking (SPEC R45): nothing was saved. */
+const val LOCKED_NUDGE = "Not saved — Amicorum is locked. Open it to unlock; this reminder stays until then."
+
 sealed interface ActionOutcome {
     /** "Logged — nice." */
     data class Logged(val name: String) : ActionOutcome
     /** "Next nudge for Ana in a week" / "Next nudges in a week". */
     data class Snoozed(val names: List<String>) : ActionOutcome
-    /** The sync folder did not load: nothing may be written (I6). */
+    /** The sync folder did not load, or holds data this phone cannot read: nothing may be written (I6). */
     data object ReadOnly : ActionOutcome
+    /** The vault needs unlocking on this phone; nothing was written, and the nudge stays (SPEC R45). */
+    data object Locked : ActionOutcome
     /** The ids are no longer friends. */
     data object NothingToDo : ActionOutcome
 }
@@ -37,8 +43,16 @@ object ReminderActions {
         action: ReminderAction,
         ids: List<String>,
         now: ZonedDateTime = ZonedDateTime.now(),
+        closed: () -> Closed? = { null },
     ): ActionOutcome {
         if (started.await().readOnly || records.store.writesBlocked) return ActionOutcome.ReadOnly
+        // Before the friends are looked up: with the data shut none loaded, and the press would
+        // read as nothing to do and dismiss the nudge as if it had worked.
+        when (closed()) {
+            Closed.LOCKED -> return ActionOutcome.Locked
+            Closed.FOLDER -> return ActionOutcome.ReadOnly
+            null -> {}
+        }
         val out = when (action) {
             ReminderAction.LOGGED, ReminderAction.WISHED -> {
                 // A grouped nudge has no one friend to log; it never carries this button.
