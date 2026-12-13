@@ -87,16 +87,23 @@ class AndroidSettingsPlatform(private val context: Context) : SettingsPlatform {
         if (batteryUnrestricted() || !start(direct)) start(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
     }
 
-    // Two hidden Secure keys that Android still lets apps read; both default to showing.
-    override fun lockScreenNames(): LockScreenNames = try {
+    // Two hidden Secure keys, both defaulting to showing. From Android 12 an app may read only keys
+    // marked @Readable, as allow_private is; each is read on its own, so a refused show_notifications
+    // counts as showing and only a refused allow_private leaves the answer unknown.
+    override fun lockScreenNames(): LockScreenNames {
         val cr = context.contentResolver
-        when {
-            !context.getSystemService(KeyguardManager::class.java).isDeviceSecure -> LockScreenNames.NO_LOCK
-            Settings.Secure.getInt(cr, "lock_screen_show_notifications", 1) == 0 -> LockScreenNames.HIDDEN
-            Settings.Secure.getInt(cr, "lock_screen_allow_private_notifications", 1) == 0 -> LockScreenNames.HIDDEN
-            else -> LockScreenNames.SHOWN
+        fun read(key: String): Int? = try { Settings.Secure.getInt(cr, key, 1) } catch (e: Exception) { null }
+        val secure = try { context.getSystemService(KeyguardManager::class.java).isDeviceSecure } catch (e: Exception) { null }
+        return when {
+            secure == false -> LockScreenNames.NO_LOCK
+            read("lock_screen_show_notifications") == 0 -> LockScreenNames.HIDDEN
+            else -> when (read("lock_screen_allow_private_notifications")) {
+                null -> LockScreenNames.UNKNOWN
+                0 -> LockScreenNames.HIDDEN
+                else -> if (secure == null) LockScreenNames.UNKNOWN else LockScreenNames.SHOWN
+            }
         }
-    } catch (e: Exception) { LockScreenNames.UNKNOWN }
+    }
 
     // Android's notification settings, where every phone seen keeps its lock-screen options; no
     // public action opens those options directly.

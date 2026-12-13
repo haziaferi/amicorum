@@ -2375,7 +2375,7 @@ It checks every citation of a file with a source, config or markup extension —
 - **Resolves** — the path names a file, by exact case against the walked tree rather than
   `File.exists()`, so a citation that resolves on Windows also resolves on Linux
   (`SpecCitations.kt:79-85`). Citations may use a repo-relative path or the shortest
-  unambiguous tail (`SettingsPlatform.kt:107`); `AMBIGUOUS PATH` means a tail now matches two
+  unambiguous tail (`SettingsPlatform.kt:114`); `AMBIGUOUS PATH` means a tail now matches two
   files, which is why this file writes `app/build.gradle`, `values/styles.xml` and
   `android/.gitignore` in full, and `ELIDED PATH` means someone wrote a `...` path
   (`SpecCitations.kt:105-111`). Build output, `.gradle`, `.kotlin`, `.idea`, `node_modules` and
@@ -2526,7 +2526,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 **The version.** `versionCode` and `versionName` in `app/build.gradle` (`app/build.gradle:17-18`)
 are the app's only version; there is no second copy to keep in step. The Settings screen's
 Version row reads it back at runtime from `PackageInfo`: `appVersion`
-(`SettingsPlatform.kt:107-109`) returns the installed package's `versionName`, or "?" if the
+(`SettingsPlatform.kt:114-116`) returns the installed package's `versionName`, or "?" if the
 package manager cannot answer, and the row shows it (`SettingsScreen.kt:264`). A release bumps
 both values in `app/build.gradle`; `versionCode` must never go down, since Android refuses to
 install a lower one over a higher one as an update.
@@ -2575,7 +2575,7 @@ Android 11 and shows a brief splash on 13; that is the OS.
 **Exact alarms are denied by default and have no dialog** (section 4). On an OEM build that
 hides the "Alarms & reminders" screen, the Settings row's request fails quietly
 (`openExactAlarmSettings()`, `SettingsPlatform.kt:76-80`, whose `start()` swallows a missing
-screen, `SettingsPlatform.kt:113-114`) and reminders may arrive late until the user finds the
+screen, `SettingsPlatform.kt:120-121`) and reminders may arrive late until the user finds the
 setting.
 
 **Android caps pending alarms per app**, so only the soonest 400 reminders are scheduled at any
@@ -3096,7 +3096,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** The owner decided it on 2026-12-11 (roadmap §3): a name on the lock screen tells anyone nearby whom the owner is thinking of.
 
-**Evidence:** `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`); `LockScreenNames` (`SettingsPlatform.kt:23`); `lockScreenNames()` (`SettingsPlatform.kt:91`); `openLockScreenSettings()` (`SettingsPlatform.kt:103`); the row (`SettingsScreen.kt:236`).
+**Evidence:** `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`); `LockScreenNames` (`SettingsPlatform.kt:23`); `lockScreenNames()` (`SettingsPlatform.kt:93`); `openLockScreenSettings()` (`SettingsPlatform.kt:110`); the row (`SettingsScreen.kt:236`).
 
 **Acceptance:** `ReminderSchedulerTest` passes `aLockedPhoneSeesTheKindOfNudgeButNoNameAndNoButtons` and `noLockScreenTitleNamesAnyone`; `SettingsScreenTest` passes `theLockScreenRowExplainsFirstAndCancelOpensNothing` and `withNoScreenLockTheRowSaysSoAndOpensNothing`. Once the rest is built: with the app lock on and the app locked, no widget shows a friend.
 
@@ -3142,7 +3142,7 @@ Substrings are not checked: NIST compares the whole secret.
 - R41 · Nothing changes while the vault is closed: nothing is written before setup; a locked vault leaves reminders and the cache alone; a failed load after unlock leaves the store read-only.
 - R42 · No screenshots of the vault steps: on a phone, a screenshot during setup is refused.
 - R43 · Encrypted backups: an encrypted backup imports under its name or with a " (1)" suffix, and is refused under any other name or on another phone.
-- R46 · Lock screen and app lock: once built, a locked phone shows no name in a nudge, and the app lock hides friends from widgets.
+- R46 · Lock screen and app lock: a nudge is private and its public version names no one; Settings says whether the phone's own setting hides names and opens it; once built, the app lock hides friends from widgets.
 
 ## Out of scope
 
