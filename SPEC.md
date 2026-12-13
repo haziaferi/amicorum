@@ -3104,6 +3104,8 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Checked before merging (2026-12-13):** an independent review found that the unlock painted the widgets before the vault counted as open, so they stayed "locked" after it; that only cold start repainted them, so a Retry or a pick that found the vault shut kept the old face; that a vault that failed to read at all counted as no folder, losing a press without a word; that every resume rebuilt the reminders from the shut vault, cancelling every alarm as soon as the app was opened; that the widgets fell back to the default skin while shut; and that "Can’t read the sync folder" was untrue for data waiting to be set up. Each is fixed above; all but the last have a test that failed with its fix switched off (`aVaultThisPhoneHasNotOpenedLeavesRemindersAndTheCacheAlone` now presses resume too).
 
+**On the 6T (2026-12-13), with the stored key moved aside to lock the vault:** the app opened on the unlock sheet and the widget data held no one, with `closed` set to `LOCKED` and the skin unchanged; a wrong passphrase got "That passphrase doesn’t open this folder."; the right one opened home with its person, cleared `closed`, put that person back in the widget data and re-armed the 2 alarms. Locked again with the process ended but not force-stopped (a force-stop cancels an app's alarms itself), a cold start and two resumes kept both alarms. No app errors were logged. Not checked there: no Amicorum widget was placed on the phone, so the drawn face and a tick while locked were not seen, and no nudge was pressed while locked.
+
 **Since:** 2026-12-12 · builder · own words; decided 2026-12-13 by the owner (refuse with a message, and the widgets say why)
 
 ### O-R46 · Lock screen and app lock
