@@ -1,5 +1,6 @@
 package com.hazia.amicorum.reminders
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -17,6 +18,10 @@ object ReminderNotifications {
     /** The one channel every nudge posts on; recreating it on each post is a no-op. */
     const val CHANNEL_ID = "reminders"
 
+    /**
+     * No lock-screen setting here: Android replaces the one an app gives its channel with no
+     * override, so only each nudge's own visibility counts (R46).
+     */
     fun ensureChannel(context: Context) {
         val channel = NotificationChannel(CHANNEL_ID, "Reminders", NotificationManager.IMPORTANCE_DEFAULT)
             .apply { description = "Check-ins, birthdays and dates" }
@@ -37,6 +42,8 @@ object ReminderNotifications {
             .setWhen(r.atMs)
             .setAutoCancel(true)
             .setContentIntent(openIntent(context, r))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(context, r))
         for (a in r.actions) b.addAction(0, a.label, actionIntent(context, r, a))
         try {
             nm.notify(r.id, b.build())
@@ -44,6 +51,17 @@ object ReminderNotifications {
             // POST_NOTIFICATIONS revoked since the check.
         }
     }
+
+    /** What a locked phone shows: the kind of nudge, no name and no buttons. */
+    private fun publicVersion(context: Context, r: Reminder): Notification =
+        NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_amicorum)
+            .setColor(ThemeTokens.DEFAULT.primary)
+            .setContentTitle(r.lockScreenTitle)
+            .setContentText(LOCK_SCREEN_TEXT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setWhen(r.atMs)
+            .build()
 
     fun dismiss(context: Context, id: Int) = NotificationManagerCompat.from(context).cancel(id)
 

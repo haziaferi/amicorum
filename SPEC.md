@@ -1083,13 +1083,13 @@ Logging stays a tap, and an ignored offer lapses with the toast.
 
 ### The five kinds of scheduled notification
 
-`buildReminders()` (`ReminderPlan.kt:69`) builds the whole pending set as plain `Reminder` data,
+`buildReminders()` (`ReminderPlan.kt:86`) builds the whole pending set as plain `Reminder` data,
 and `ReminderScheduler.rescheduleReminders()` (`ReminderScheduler.kt:49-62`) applies it on
 AlarmManager: it returns early in a read-only session (I6) and unless
 `areNotificationsEnabled()` reports the app may post, then builds the new list, cancels every
 alarm of the previous plan and arms the new one — a full teardown and rebuild, never a diff. The
 list is built **before** anything is cancelled, and each reminder's date is computed separately:
-a date that throws or is malformed skips only its own reminder (`safe()`, `ReminderPlan.kt:78`),
+a date that throws or is malformed skips only its own reminder (`safe()`, `ReminderPlan.kt:95`),
 so one bad synced or imported record cannot cancel everyone's reminders and schedule none.
 
 AlarmManager cannot list an app's pending alarms, so the scheduler keeps the last plan in
@@ -1126,7 +1126,7 @@ Three adjustments follow:
 remaining check-in and takes in every other within five hours of it (`GROUP_WINDOW_MS`,
 `Reminders.kt:11`). A run of one is the usual "Thinking of Ana?" nudge; a longer run is one
 notification, "A few people you might think of", naming them with `namesLine()`
-(`Reminders.kt:72`), at the time of the first (`ReminderPlan.kt:114-126`). Since every check-in
+(`Reminders.kt:72`), at the time of the first (`ReminderPlan.kt:131-143`). Since every check-in
 lands at 09:00, a run is in practice everyone due that day. Birthdays, anniversaries and group
 events are never folded in: each is its own thing to act on.
 
@@ -1138,21 +1138,21 @@ regardless of the pause switch: pausing means "stop nudging me on a schedule", n
 their birthday". A birthday with gift ideas noted names them ("Gift ideas: a book and socks.",
 `birthdayBody()`, `Reminders.kt:65`).
 
-**A friend's own dates.** One per entry in `dates` (`ReminderPlan.kt:93-100`): a yearly one at
+**A friend's own dates.** One per entry in `dates` (`ReminderPlan.kt:110-117`): a yearly one at
 `nextYearlyOccurrence()`, a one-off at 09:00 on its day, skipped once that moment is more than
 60 seconds past. Titled with the label and the friend's name ("📅 Interview · Ana"). Like
 birthdays, they ignore the pause.
 
 A check-in nudge whose friend has something to ask about says so ("Maybe ask about the new
-flat.") instead of the generic line (`ReminderPlan.kt:118-119`).
+flat.") instead of the generic line (`ReminderPlan.kt:135-136`).
 
 **Group events.** One per event, at `computeNextEventDate()` (`Dates.kt:120`). `YEARLY` delegates
 to `nextYearlyOccurrence`; `MONTHLY` rolls to this month's clamped day, or next month's if that
 has passed; `ONCE` returns its stored date, and the planner skips it if it is more than 60 seconds
-past (`ReminderPlan.kt:134`). A monthly or yearly series whose start date is still ahead returns
+past (`ReminderPlan.kt:151`). A monthly or yearly series whose start date is still ahead returns
 that start date (`Dates.kt:123`) rather than an earlier occurrence before the series exists. The
 body names members — `A & B` for two or fewer, `A, B + N more` above — built only from members
-that still resolve to a non-archived friend (`ReminderPlan.kt:129-131`).
+that still resolve to a non-archived friend (`ReminderPlan.kt:146-148`).
 
 `onceAlreadyPast()` (`Dates.kt:136`) is the *UI* test for the same question, keyed to the calendar
 day rather than the planner's 60-second slack, so the groups list and the detail screen's "Was"
@@ -1184,9 +1184,10 @@ for two days, and a pass skips arming one already delivered (`ReminderScheduler.
 
 An alarm fires a broadcast to `ReminderReceiver` (`ReminderReceiver.kt:21-31`), not exported, which
 decodes the reminder carried in the alarm's intent and posts it with `ReminderNotifications.post()`
-(`ReminderNotifications.kt:26`). Every nudge goes on one notification channel, id `reminders`,
-named "Reminders" (`CHANNEL_ID`, `ReminderNotifications.kt:18`), created on each post (a no-op once
-it exists). A post is skipped if notifications have been turned off since the alarm was armed.
+(`ReminderNotifications.kt:31`). Every nudge goes on one notification channel, id `reminders`,
+named "Reminders" (`CHANNEL_ID`, `ReminderNotifications.kt:19`), created on each post (a no-op once
+it exists). Each nudge is private on the lock screen and carries a nameless public version (R46).
+A post is skipped if notifications have been turned off since the alarm was armed.
 
 A fired check-in has no successor until a rebuild computes its next step, and a revoked exact-alarm
 grant cancels every exact alarm. So each pass also arms one inexact heartbeat at 03:30
@@ -1242,7 +1243,7 @@ once the folder is back (`ReminderActions.kt:41`, `ReminderReceiver.kt:72-75`).
 
 A tap on the body of a single nudge, a birthday or a friend's date opens that friend's detail
 screen through the `amicorum://friend/<id>` deep link; a grouped nudge, an anniversary or a
-group event opens home (`openIntent()`, `ReminderNotifications.kt:51-56`).
+group event opens home (`openIntent()`, `ReminderNotifications.kt:69-74`).
 
 ### Notification ids
 
@@ -1264,14 +1265,14 @@ another, not crash.
 `MAX_SCHEDULED_NOTIFICATIONS = 400` (`Config.kt:35`). Android caps how many alarms one app may hold
 pending — 500 in practice — and past that drops the overflow without saying so. Rather than let
 the OS choose, the list is sorted by trigger time and truncated to the soonest 400
-(`ReminderPlan.kt:141-142`). Nothing further out is lost, only deferred: the schedule is rebuilt on
+(`ReminderPlan.kt:158-159`). Nothing further out is lost, only deferred: the schedule is rebuilt on
 every resume, every data change and every night, so the window rolls forward on its own.
 
 ### Quiet mode and pausing
 
 Quiet mode is the `quietMode` setting, default `false`, toggled from the Reminders card in
 Settings; the toggle reschedules at once (`toggleQuiet()`, `SettingsActions.kt:29-33`). With it on,
-the list to schedule is empty (`planReminders()`, `ReminderPlan.kt:61-62`), but the cancel pass
+the list to schedule is empty (`planReminders()`, `ReminderPlan.kt:78-79`), but the cancel pass
 still runs, so turning quiet mode on genuinely tears down every pending alarm rather than
 suppressing them at delivery time. Turning it off rebuilds from current data.
 
@@ -1281,7 +1282,7 @@ is broader: an archived friend is out of lists, widgets and reminders alike, and
 
 The small icon is `ic_stat_amicorum`, a monochrome vector drawable, and the accent colour is the
 default theme's primary (Cyanotype light, `#0A5188`), both set on every notification
-(`ReminderNotifications.kt:30-32`).
+(`ReminderNotifications.kt:35-37`).
 
 ### The two Android permissions
 
@@ -1721,7 +1722,7 @@ than an intent filter.
 | Arm a reminder | `setExactAndAllowWhileIdle` when the exact-alarm grant allows it, else `setAndAllowWhileIdle` | `arm()` (`ReminderScheduler.kt:132`) |
 | Read the exact-alarm gate | `AlarmManager.canScheduleExactAlarms()`, granted below API 31 | `ExactAlarms` (`ExactAlarms.kt:16`) |
 | Nightly rebuild | an inexact `setAndAllowWhileIdle` heartbeat | `armHeartbeat()` (`ReminderScheduler.kt:122`) |
-| Post a nudge | one `reminders` channel, `NotificationCompat`, immutable `PendingIntent`s for the body and buttons | `ReminderNotifications.post()` (`ReminderNotifications.kt:26`) |
+| Post a nudge | one `reminders` channel, `NotificationCompat`, immutable `PendingIntent`s for the body and buttons | `ReminderNotifications.post()` (`ReminderNotifications.kt:31`) |
 | Fire, heartbeat and button presses | the unexported `ReminderReceiver` | `ReminderReceiver` (`ReminderReceiver.kt:18`) |
 | Reboot, update, exact-alarm grant | the exported `BootReceiver` | `BootReceiver` (`BootReceiver.kt:23`) |
 | Ask for notifications | `POST_NOTIFICATIONS` runtime dialog, API 33+ only | `canAskNotifications()` (`SettingsPlatform.kt:44`) |
@@ -3087,11 +3088,15 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Rule:** Notifications show a friend's name only while the phone is unlocked (Android's private notification version). An app lock with fingerprint or device credential is optional, off by default, and guards the screens only. While it is on and the app is locked, widgets show nothing.
 
-**Status:** not built yet (phase P2). The code sets no notification visibility or public version, and has no app lock.
+**Status:** the notification half is built; the app lock and the widgets are not (phase P2). Each nudge is `VISIBILITY_PRIVATE` with a public version that says what kind of day it is and never who: "Someone you might think of", "🎂 A birthday today", "🎉 A plan today" (a plan's own title is left out, since plans are named after people), over "Unlock to see who.", and with no buttons.
+
+**Known gap:** Android shows the public version only when the phone's own lock-screen setting hides sensitive content. Where it shows all content, the default on many phones, a private nudge shows the name. An app cannot override that: Android replaces the lock-screen setting an app gives its own channel with no override (seen on the 6T, 2026-12-13, where the channel came out at `-1000`), though Robolectric keeps it. Of the two test phones, the 6T hides sensitive content and the 9 Pro shows it.
 
 **Why:** The owner decided it on 2026-12-11 (roadmap §3): a name on the lock screen tells anyone nearby whom the owner is thinking of.
 
-**Acceptance:** once built: with the phone locked, a nudge shows no name; with the app lock on and the app locked, no widget shows a friend.
+**Evidence:** `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`).
+
+**Acceptance:** `ReminderSchedulerTest` passes `aLockedPhoneSeesTheKindOfNudgeButNoNameAndNoButtons` and `noLockScreenTitleNamesAnyone`. Once the rest is built: with the app lock on and the app locked, no widget shows a friend.
 
 **Since:** 2026-12-11 · owner · migrated
 

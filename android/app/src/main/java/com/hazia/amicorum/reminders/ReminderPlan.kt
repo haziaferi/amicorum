@@ -57,6 +57,23 @@ data class Reminder(
         }
 }
 
+/**
+ * The title a locked phone shows instead of [Reminder.title]: what kind of day it is, never who.
+ * A group plan's own title is left out too, since people name plans after people.
+ */
+val Reminder.lockScreenTitle: String
+    get() = when (kind) {
+        ReminderKind.CHECKIN -> "Someone you might think of"
+        ReminderKind.CHECKINS -> "A few people you might think of"
+        ReminderKind.BIRTHDAY -> "🎂 A birthday today"
+        ReminderKind.ANNIVERSARY -> "💞 An anniversary today"
+        ReminderKind.DATE -> "📅 A date today"
+        ReminderKind.GROUP_EVENT -> "🎉 A plan today"
+    }
+
+/** The line under [lockScreenTitle] on a locked phone. */
+const val LOCK_SCREEN_TEXT = "Unlock to see who."
+
 /** scheduleNativeReminders()'s list: empty in quiet mode, so the cancel pass still tears everything down. */
 fun planReminders(settings: Settings, friends: List<Friend>, groups: List<Group>, now: ZonedDateTime): List<Reminder> =
     if (settings.quietMode) emptyList() else buildReminders(friends, groups, now)

@@ -1,6 +1,7 @@
 package com.hazia.amicorum.reminders
 
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import org.robolectric.RuntimeEnvironment
@@ -166,6 +167,34 @@ class ReminderSchedulerTest {
         assertEquals(listOf("Logged it", "Next week"), n.actions.map { it.title.toString() })
         assertEquals("Thinking of Bo?", n.extras.getString("android.title"))
         assertEquals(hashToId("checkin:f2"), notifications.activeNotifications.single().id)
+    }
+
+    @Test fun aLockedPhoneSeesTheKindOfNudgeButNoNameAndNoButtons() {
+        records.saveFriend(bo())
+        ReminderReceiver().onReceive(context, shadowOf(alarms.single().operation).savedIntent)
+        val n = notifications.allNotifications.single()
+        assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
+        val shown = n.publicVersion
+        assertEquals("Someone you might think of", shown.extras.getString("android.title"))
+        assertEquals(LOCK_SCREEN_TEXT, shown.extras.getCharSequence("android.text").toString())
+        assertTrue(shown.actions.isNullOrEmpty())
+    }
+
+    @Test fun noLockScreenTitleNamesAnyone() {
+        records.saveFriend(ana().copy(paused = false, anniversary = "2015-06-01",
+            dates = listOf(com.hazia.amicorum.domain.FriendDate(id = "d1", label = "Ana's move", dateISO = "2026-11-02"))))
+        records.saveFriend(bo())
+        val plan = scheduler.currentPlan()
+        assertEquals(setOf(ReminderKind.BIRTHDAY, ReminderKind.ANNIVERSARY, ReminderKind.DATE, ReminderKind.CHECKIN),
+            plan.map { it.kind }.toSet())
+        for (r in plan) {
+            assertTrue("the unlocked title does name them: ${r.title}", listOf("Ana", "Bo").any { r.title.contains(it) })
+            assertFalse(r.lockScreenTitle, listOf("Ana", "Bo", "move").any { r.lockScreenTitle.contains(it) })
+        }
+        for (k in ReminderKind.entries) {
+            val t = Reminder(0, k, "", "", 0).lockScreenTitle
+            assertFalse(t, t.isBlank() || listOf("Ana", "Bo").any { t.contains(it) })
+        }
     }
 
     @Test fun aBirthdayNudgeHasOnlyWishedThem() {
