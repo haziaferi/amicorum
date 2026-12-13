@@ -48,6 +48,9 @@ class FakePlatform(
     override fun openNotificationSettings() { opened += "notifications" }
     override fun openExactAlarmSettings() { opened += "exact" }
     override fun openBatterySettings() { opened += "battery" }
+    var lockNames = LockScreenNames.SHOWN
+    override fun lockScreenNames() = lockNames
+    override fun openLockScreenSettings() { opened += "lock screen" }
     override val appVersion = "9.9.9"
 }
 
@@ -243,6 +246,31 @@ class SettingsScreenTest {
         compose.onNodeWithText(BATTERY_BODY).assertExists()
         compose.onNodeWithText("Cancel").performClick()
         compose.settle()
+        assertEquals(emptyList<String>(), platform.opened)
+    }
+
+    // R46: names on a locked phone are the phone's own setting, so the row says how it stands and where to change it.
+    @Test fun theLockScreenRowExplainsFirstAndCancelOpensNothing() {
+        show()
+        row("Names on lock screen").assertExists(); row("Shown — tap to hide").assertExists()
+        row("Names on lock screen").performClick()
+        compose.onNodeWithText(LOCK_NAMES_BODY).assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.settle()
+        assertEquals(emptyList<String>(), platform.opened)
+        row("Names on lock screen").performClick()
+        compose.onNodeWithText("Open settings").performClick()
+        compose.settle()
+        assertEquals(listOf("lock screen"), platform.opened)
+    }
+
+    @Test fun withNoScreenLockTheRowSaysSoAndOpensNothing() {
+        platform.lockNames = LockScreenNames.NO_LOCK
+        show()
+        row("Shown — no screen lock").performClick()
+        compose.settle()
+        assertEquals(NO_LOCK_TOAST, toastText())
+        compose.onNodeWithText(LOCK_NAMES_TITLE).assertDoesNotExist()
         assertEquals(emptyList<String>(), platform.opened)
     }
 

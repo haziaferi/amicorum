@@ -406,7 +406,7 @@ The JDK the Gradle daemon runs on is pinned to 21 by `gradle/gradle-daemon-jvm.p
 | 1 | sync folder |
 | 2 | notifications |
 
-**Evidence:** `HomeScreen.kt:239-247`; `OnboardingStep`, `Onboarding.kt:27-40`; `onboardingQueue()` (`Onboarding.kt:43-54`); `SettingsScreen.kt:202`; the first-run ask, `HomeScreen.kt:232-237`, tested by `aFirstRunAskLeftWithBackOpensNoSettings` and, for the banner that does open the settings, `theBannerAskOpensSettingsWhenNoDialogShows` (both in `HomeScreenTest`). Exact alarms left the queue 2026-10-14 (appendix A.3). Section 4 holds the rest of the permission handling until it is migrated.
+**Evidence:** `HomeScreen.kt:239-247`; `OnboardingStep`, `Onboarding.kt:27-40`; `onboardingQueue()` (`Onboarding.kt:43-54`); `SettingsScreen.kt:208`; the first-run ask, `HomeScreen.kt:232-237`, tested by `aFirstRunAskLeftWithBackOpensNoSettings` and, for the banner that does open the settings, `theBannerAskOpensSettingsWhenNoDialogShows` (both in `HomeScreenTest`). Exact alarms left the queue 2026-10-14 (appendix A.3). Section 4 holds the rest of the permission handling until it is migrated.
 
 **Acceptance:** On a fresh install with both permissions missing, home shows the folder step and then the notifications step, once each; a step that was dismissed does not come back after a restart; no first-run step asks for exact alarms; closing the notification dialog with Back opens no settings screen.
 
@@ -820,7 +820,7 @@ third party. That shapes section 2: one file per record rather than one blob, av
 sibling files so a base64 string never sits in a document two devices might both edit, and no
 directory listing deciding what exists on the normal read path. The Settings screen tells the user
 as much under the folder row: "Point Syncthing-fork at this same folder to sync across devices"
-(`SettingsScreen.kt:233`).
+(`SettingsScreen.kt:250`).
 
 ### The SAF grant
 
@@ -829,7 +829,7 @@ user picked, with named-file read, write, delete and list scoped to it, behind t
 interface (`FolderFs.kt:38`). The picker is `pickContract()` (`SafFolder.kt:42`), which is
 `ActivityResultContracts.OpenDocumentTree()` — the system's `ACTION_OPEN_DOCUMENT_TREE`. Home and
 Settings each register it with `rememberLauncherForActivityResult` and launch it with `null`
-(`HomeScreen.kt:221`, `SettingsScreen.kt:160`); the Activity Result API re-registers the launcher
+(`HomeScreen.kt:221`, `SettingsScreen.kt:165`); the Activity Result API re-registers the launcher
 when the activity is recreated, so a pick survives a rotation or a process trip while the picker is
 open. The returned URI goes to `takeGrant()` (`SafFolder.kt:95`), which takes a persistable read and
 write grant with `takePersistableUriPermission` and stores the tree URI as `tree_uri` in the
@@ -861,7 +861,7 @@ Four things about that grant matter for maintenance:
   and the store absorbs that: queued writes and deletes are logged (`persistKey()`,
   `CachedStore.kt:144-163`), `readFileJson()` (`CachedStore.kt:177`) reads as null, the conflict
   scan's `scanDir()` (`Conflicts.kt:88`) returns an empty list, and the Settings row reads "Not set
-  — tap to choose" the next time it is shown (`SettingsScreen.kt:220-221`). The app keeps working
+  — tap to choose" the next time it is shown (`SettingsScreen.kt:226-227`). The app keeps working
   from the in-memory cache for the session while nothing reaches disk. A grant that is still held
   but whose folder is gone (moved, deleted, storage unmounted) or no longer writable is not "no
   folder": `currentRoot()` throws `FOLDER_UNAVAILABLE` (`SafFolder.kt:77-78`), because read as
@@ -973,7 +973,7 @@ re-pushes the widgets and the reminders, a group only the reminders, a tag neith
 
 `SyncSession.pendingConflicts` (`SyncSession.kt:52`) drives three surfaces: the home banner ("N
 sync conflicts found — tap to resolve", `HomeScreen.kt:305-307`), the Settings row
-(`SettingsScreen.kt:224-229`) and the resolution sheet, `SyncConflictsSheet()`
+(`SettingsScreen.kt:255-260`) and the resolution sheet, `SyncConflictsSheet()`
 (`ConflictsSheet.kt:71`). Each card offers "Keep this version" and "Keep the synced-in version",
 each labelled by `conflictSummary()` (`ConflictsSheet.kt:57`) with how long ago it was edited and
 what it holds (check-ins logged, members), so the two sides differ by content, not only by time.
@@ -1290,7 +1290,7 @@ Reminders need two separate grants, and they behave nothing alike.
 
 `POST_NOTIFICATIONS` has a normal runtime dialog. The onboarding queue, the reminders-off banner and
 the Notifications row in Settings ask for it while it is not granted (`canAskNotifications()`,
-`SettingsPlatform.kt:44`), all through one `rememberNotificationAsk()` (`NotificationAsk.kt:49`),
+`SettingsPlatform.kt:60`), all through one `rememberNotificationAsk()` (`NotificationAsk.kt:49`),
 and reschedule on success with a "Notifications on" toast. Once it is blocked for good, Android
 answers that ask at once without showing its dialog, and `canAskNotifications()` cannot tell,
 since it only knows "not granted". So the ask reads `shouldShowRequestPermissionRationale()` before
@@ -1316,7 +1316,7 @@ declares it — declaring makes it requestable, not granted — and the only rou
 reminders" Settings screen. The "Exact reminders" row first says what that screen is for and what to
 switch ("Turn on exact reminders?", `EXACT_TITLE`, `SettingsScreen.kt:135-137`), then deep-links
 there with `ACTION_REQUEST_SCHEDULE_EXACT_ALARM` and a `package:` URI, and swallows a failure to
-start it (`openExactAlarmSettings()`, `SettingsPlatform.kt:60-64`): some OEM builds omit that screen
+start it (`openExactAlarmSettings()`, `SettingsPlatform.kt:76-80`): some OEM builds omit that screen
 or hide it after a first denial, and the sheet has already named the toggle to look for. Cancel
 opens nothing; a row already granted opens the screen without asking.
 
@@ -1339,7 +1339,9 @@ the onboarding queue; exact alarms only by their tap-to-fix row in Settings (sec
 beside a "Battery limits" row for the same reason: battery optimisation can hold reminders back
 too. That row, also after a sheet saying why ("Let reminders through on time?"), shows Android's own
 per-app "run in the background?" dialog, which `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` allows; Play
-restricts that permission, but this app is sideloaded (section 8, "Signing").
+restricts that permission, but this app is sideloaded (section 8, "Signing"). Below them, "Names on
+lock screen" says whether a locked phone shows a nudge's names, which the phone's own setting
+decides (R46).
 
 ### When rescheduling runs
 
@@ -1603,7 +1605,7 @@ each one sits behind a small interface whose default does nothing, so a screen b
 integration existed, or a JVM test standing in for Android, simply offers less instead of failing.
 The interfaces are `FolderFs` (`FolderFs.kt:38`) for the sync folder, `AddIntegrations`
 (`AddIntegrations.kt:16`) and `DetailIntegrations` (`DetailIntegrations.kt:13`) for the add and
-detail screens, and `SettingsPlatform` (`SettingsPlatform.kt:23`) for the reminder rows. The real
+detail screens, and `SettingsPlatform` (`SettingsPlatform.kt:37`) for the reminder rows. The real
 implementations are built once per process or per activity: `MainActivity` constructs one
 `DeviceIntegrations` (`MainActivity.kt:82`) and provides it to both screens through composition
 locals, over an `ActivityResultsBridge` that has to be created as a field initialiser
@@ -1725,9 +1727,9 @@ than an intent filter.
 | Post a nudge | one `reminders` channel, `NotificationCompat`, immutable `PendingIntent`s for the body and buttons | `ReminderNotifications.post()` (`ReminderNotifications.kt:31`) |
 | Fire, heartbeat and button presses | the unexported `ReminderReceiver` | `ReminderReceiver` (`ReminderReceiver.kt:18`) |
 | Reboot, update, exact-alarm grant | the exported `BootReceiver` | `BootReceiver` (`BootReceiver.kt:23`) |
-| Ask for notifications | `POST_NOTIFICATIONS` runtime dialog, API 33+ only | `canAskNotifications()` (`SettingsPlatform.kt:44`) |
-| Send the user to the exact-alarm toggle | `ACTION_REQUEST_SCHEDULE_EXACT_ALARM` for this package | `openExactAlarmSettings()` (`SettingsPlatform.kt:60`) |
-| Battery optimisation | `isIgnoringBatteryOptimizations()`; `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` for this package | `batteryUnrestricted()` (`SettingsPlatform.kt:51`), `openBatterySettings()` (`SettingsPlatform.kt:69`) |
+| Ask for notifications | `POST_NOTIFICATIONS` runtime dialog, API 33+ only | `canAskNotifications()` (`SettingsPlatform.kt:60`) |
+| Send the user to the exact-alarm toggle | `ACTION_REQUEST_SCHEDULE_EXACT_ALARM` for this package | `openExactAlarmSettings()` (`SettingsPlatform.kt:76`) |
+| Battery optimisation | `isIgnoringBatteryOptimizations()`; `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` for this package | `batteryUnrestricted()` (`SettingsPlatform.kt:67`), `openBatterySettings()` (`SettingsPlatform.kt:85`) |
 
 Battery optimisation is the other thing that holds a reminder back, and some phone makers apply it hard.
 Settings → Battery limits shows `isIgnoringBatteryOptimizations()`; tapping it, after a sheet that
@@ -1737,13 +1739,13 @@ says why, shows Android's own per-app "let it run in the background?" dialog
 one is sideloaded (section 8, "Signing"), so the one-tap route wins. Where an OEM build has no such
 dialog, the row falls back to the system's battery-optimisation list, where the user exempts the
 app. An app already exempt gets that list straight away: Android's dialog closes at once for it,
-and the list is where the exemption can be undone (`SettingsPlatform.kt:66-72`).
+and the list is where the exemption can be undone (`SettingsPlatform.kt:82-88`).
 
 Section 4 covers the gate. Opening the exact-alarm screen returns at once, long before the user has
 toggled anything; the grant lands either through `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`,
 which `BootReceiver` turns into a rebuild (`BootReceiver.kt:51`), or on the next resume, which
 reschedules (`onResume()`, `MainActivity.kt:114`). Some OEM builds lack that settings screen, so a
-failure to start it is swallowed (`SettingsPlatform.kt:58-64`).
+failure to start it is swallowed (`SettingsPlatform.kt:74-80`).
 
 ### Sharing — `ShareIntents.kt`
 
@@ -2079,7 +2081,7 @@ field inside it is the real, focusable target, `HomeScreen.kt:438`.) State goes 
 for the theme and mode buttons (`PickerButton()`, `ListSheets.kt:136-149`), on Material's
 `FilterChip` for chips (`ChoiceChip()`, `SheetCore.kt:298`), on `toggleable` with
 `Role.Switch` for the switch rows (smaller home and quiet mode, `SwitchRow()`,
-`SettingsScreen.kt:391-406`; pause, `DetailScreen.kt:449`; group members), and with
+`SettingsScreen.kt:408-423`; pause, `DetailScreen.kt:449`; group members), and with
 `Role.Checkbox` for the contacts-import checklist rows (`ContactsImportSheet.kt:101`). In every
 switch row the whole row is the toggle and the painted `Switch` takes no input of its own
 (`onCheckedChange = null`) and no name of its own, so there is one target per row and its text
@@ -2181,7 +2183,7 @@ full width once any one's longest word would not fit its share; Earlier… has 1
 than Material's 24, so at 130% it still sits beside Log today. A Settings row's value takes at
 most half the row and wraps there, so a long one ("May delay — tap to fix") cannot squeeze its
 label; once the label's longest word would not fit beside it, the value goes under the label
-(`LabelValue()`, `SettingsScreen.kt:350`). The walk of 2026-11-01 found "Earlier…" clipped at
+(`LabelValue()`, `SettingsScreen.kt:367`). The walk of 2026-11-01 found "Earlier…" clipped at
 130%, and "Plan somethin / g" and "Batt / ery" at 200%; on the emulator after this change all
 three hold at both sizes, and 100% looks as before. The layout critique of 2026-11-21, on a
 phone whose largest font scale is 1.78, found the date field clipping its text and "Yesterd /
@@ -2373,7 +2375,7 @@ It checks every citation of a file with a source, config or markup extension —
 - **Resolves** — the path names a file, by exact case against the walked tree rather than
   `File.exists()`, so a citation that resolves on Windows also resolves on Linux
   (`SpecCitations.kt:79-85`). Citations may use a repo-relative path or the shortest
-  unambiguous tail (`SettingsPlatform.kt:74`); `AMBIGUOUS PATH` means a tail now matches two
+  unambiguous tail (`SettingsPlatform.kt:107`); `AMBIGUOUS PATH` means a tail now matches two
   files, which is why this file writes `app/build.gradle`, `values/styles.xml` and
   `android/.gitignore` in full, and `ELIDED PATH` means someone wrote a `...` path
   (`SpecCitations.kt:105-111`). Build output, `.gradle`, `.kotlin`, `.idea`, `node_modules` and
@@ -2524,8 +2526,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 **The version.** `versionCode` and `versionName` in `app/build.gradle` (`app/build.gradle:17-18`)
 are the app's only version; there is no second copy to keep in step. The Settings screen's
 Version row reads it back at runtime from `PackageInfo`: `appVersion`
-(`SettingsPlatform.kt:74-76`) returns the installed package's `versionName`, or "?" if the
-package manager cannot answer, and the row shows it (`SettingsScreen.kt:247`). A release bumps
+(`SettingsPlatform.kt:107-109`) returns the installed package's `versionName`, or "?" if the
+package manager cannot answer, and the row shows it (`SettingsScreen.kt:264`). A release bumps
 both values in `app/build.gradle`; `versionCode` must never go down, since Android refuses to
 install a lower one over a higher one as an update.
 
@@ -2572,8 +2574,8 @@ Android 11 and shows a brief splash on 13; that is the OS.
 
 **Exact alarms are denied by default and have no dialog** (section 4). On an OEM build that
 hides the "Alarms & reminders" screen, the Settings row's request fails quietly
-(`openExactAlarmSettings()`, `SettingsPlatform.kt:60-64`, whose `start()` swallows a missing
-screen, `SettingsPlatform.kt:80-81`) and reminders may arrive late until the user finds the
+(`openExactAlarmSettings()`, `SettingsPlatform.kt:76-80`, whose `start()` swallows a missing
+screen, `SettingsPlatform.kt:113-114`) and reminders may arrive late until the user finds the
 setting.
 
 **Android caps pending alarms per app**, so only the soonest 400 reminders are scheduled at any
@@ -3090,13 +3092,13 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Status:** the notification half is built; the app lock and the widgets are not (phase P2). Each nudge is `VISIBILITY_PRIVATE` with a public version that says what kind of day it is and never who: "Someone you might think of", "🎂 A birthday today", "🎉 A plan today" (a plan's own title is left out, since plans are named after people), over "Unlock to see who.", and with no buttons.
 
-**Known gap:** Android shows the public version only when the phone's own lock-screen setting hides sensitive content. Where it shows all content, the default on many phones, a private nudge shows the name. An app cannot override that: Android replaces the lock-screen setting an app gives its own channel with no override (seen on the 6T, 2026-12-13, where the channel came out at `-1000`), though Robolectric keeps it. Of the two test phones, the 6T hides sensitive content and the 9 Pro shows it.
+**Known gap:** Android shows the public version only when the phone's own lock-screen setting hides sensitive content. Where it shows all content, the default on many phones, a private nudge shows the name. An app cannot override that: Android replaces the lock-screen setting an app gives its own channel with no override (seen on the 6T, 2026-12-13, where the channel came out at `-1000`), though Robolectric keeps it. Of the two test phones, the 6T hides sensitive content and the 9 Pro shows it. The owner chose on 2026-12-13 to keep this and say so: Settings → Reminders has a "Names on lock screen" row reading "Hidden", "Shown — tap to hide", "Shown — no screen lock" (where nothing is hidden), or "Tap to check" when the setting cannot be read. "Shown" and "Tap to check" first say in a sheet what to switch, then open Android's notification settings; "Hidden" opens them directly; no screen lock opens nothing and says why in a toast.
 
 **Why:** The owner decided it on 2026-12-11 (roadmap §3): a name on the lock screen tells anyone nearby whom the owner is thinking of.
 
-**Evidence:** `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`).
+**Evidence:** `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`); `LockScreenNames` (`SettingsPlatform.kt:23`); `lockScreenNames()` (`SettingsPlatform.kt:91`); `openLockScreenSettings()` (`SettingsPlatform.kt:103`); the row (`SettingsScreen.kt:236`).
 
-**Acceptance:** `ReminderSchedulerTest` passes `aLockedPhoneSeesTheKindOfNudgeButNoNameAndNoButtons` and `noLockScreenTitleNamesAnyone`. Once the rest is built: with the app lock on and the app locked, no widget shows a friend.
+**Acceptance:** `ReminderSchedulerTest` passes `aLockedPhoneSeesTheKindOfNudgeButNoNameAndNoButtons` and `noLockScreenTitleNamesAnyone`; `SettingsScreenTest` passes `theLockScreenRowExplainsFirstAndCancelOpensNothing` and `withNoScreenLockTheRowSaysSoAndOpensNothing`. Once the rest is built: with the app lock on and the app locked, no widget shows a friend.
 
 **Since:** 2026-12-11 · owner · migrated
 

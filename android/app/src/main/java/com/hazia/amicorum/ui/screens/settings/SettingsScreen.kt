@@ -138,6 +138,11 @@ const val EXACT_BODY = "Without it, Android may deliver a nudge hours late. On t
 const val BATTERY_TITLE = "Let reminders through on time?"
 const val BATTERY_BODY = "Battery optimisation can hold nudges back. Android will ask whether Amicorum may " +
     "run in the background; it only wakes to deliver reminders."
+const val LOCK_NAMES_TITLE = "Hide names on the lock screen?"
+const val LOCK_NAMES_BODY = "Android decides this for every app. On the next screen, find the lock screen " +
+    "options and turn off showing sensitive content when locked (“Sensitive notifications” on some phones). " +
+    "Reminders on the lock screen then say only what kind of day it is, such as “A birthday today”."
+const val NO_LOCK_TOAST = "Without a screen lock, the lock screen hides nothing"
 
 @Composable
 fun SettingsScreen(deps: SettingsDeps, onBack: () -> Unit, onGoHome: () -> Unit) {
@@ -160,6 +165,7 @@ fun SettingsScreen(deps: SettingsDeps, onBack: () -> Unit, onGoHome: () -> Unit)
     val notif = remember(resumes) { deps.platform.notifications() }
     val exact = remember(resumes) { deps.platform.exactAlarmsGranted() }
     val battery = remember(resumes) { deps.platform.batteryUnrestricted() }
+    val lockNames = remember(resumes) { deps.platform.lockScreenNames() }
     var folder by remember { mutableStateOf<FolderStatus?>(null) }
     LaunchedEffect(rev, resumes) { folder = runCatching { records.store.fsStatus() }.getOrElse { FolderStatus(false, null) } }
 
@@ -223,6 +229,17 @@ fun SettingsScreen(deps: SettingsDeps, onBack: () -> Unit, onGoHome: () -> Unit)
                     ValueRow("Battery limits", if (battery) "None" else "May delay — tap to fix", warn = !battery) {
                         scope.launch {
                             if (battery || ask.confirm(BATTERY_TITLE, BATTERY_BODY, "Continue")) deps.platform.openBatterySettings()
+                        }
+                    }
+                    Divider()
+                    // The app marks nudges private; the phone's own setting decides whether that counts (R46).
+                    ValueRow("Names on lock screen", lockNames.label, warn = lockNames.warn) {
+                        scope.launch {
+                            when (lockNames) {
+                                LockScreenNames.NO_LOCK -> Toaster.show(NO_LOCK_TOAST)
+                                LockScreenNames.HIDDEN -> deps.platform.openLockScreenSettings()
+                                else -> if (ask.confirm(LOCK_NAMES_TITLE, LOCK_NAMES_BODY, "Open settings")) deps.platform.openLockScreenSettings()
+                            }
                         }
                     }
                     Divider()
