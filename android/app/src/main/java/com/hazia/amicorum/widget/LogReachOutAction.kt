@@ -137,12 +137,12 @@ class LogReachOutAction : ActionCallback {
                 TickOutcome.ReadOnly -> {
                     undo(app, mark)
                     container.records.pushWidgets() // with the data shut the widgets now say why; read-only, a no-op
-                    toast(app, COULD_NOT_SAVE)
+                    toast(app, COULD_NOT_SAVE, long = true)
                 }
                 TickOutcome.Locked -> {
                     undo(app, mark)
                     container.records.pushWidgets()
-                    toast(app, LOCKED_TAP)
+                    toast(app, LOCKED_TAP, long = true)
                 }
                 // The summary named someone since archived or deleted: repaint without them.
                 TickOutcome.Gone -> { undo(app, mark); container.records.pushWidgets() }
@@ -159,5 +159,7 @@ class LogReachOutAction : ActionCallback {
         updateAllWidgets(context)
     }
 
-    private fun toast(context: Context, message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    /** A refusal is long: it says why and what to do, and a short toast is gone before it is read. */
+    private fun toast(context: Context, message: String, long: Boolean = false) =
+        Toast.makeText(context, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 }

@@ -72,9 +72,9 @@ class ReminderReceiver : BroadcastReceiver() {
                         if (out.names.size == 1) "Next nudge for ${out.names[0]} in a week" else "Next nudges in a week")
                     ActionOutcome.NothingToDo -> ReminderNotifications.dismiss(app, notificationId)
                     // The nudge stays, so the press can be retried once the folder is back.
-                    ActionOutcome.ReadOnly -> toast(app, COULD_NOT_SAVE)
+                    ActionOutcome.ReadOnly -> toast(app, COULD_NOT_SAVE, long = true)
                     // The nudge stays too: it can be pressed again once the vault is open.
-                    ActionOutcome.Locked -> toast(app, LOCKED_NUDGE)
+                    ActionOutcome.Locked -> toast(app, LOCKED_NUDGE, long = true)
                     null -> toast(app, "Couldn’t save — try again from the app")
                 }
             } catch (e: Exception) {
@@ -90,7 +90,9 @@ class ReminderReceiver : BroadcastReceiver() {
         toast(context, message)
     }
 
-    private fun toast(context: Context, message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    /** A refusal is long: it says why and what to do, and a short toast is gone before it is read. */
+    private fun toast(context: Context, message: String, long: Boolean = false) =
+        Toast.makeText(context, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 
     companion object {
         private const val TAG = "amicorum"
