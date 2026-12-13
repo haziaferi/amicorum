@@ -137,6 +137,113 @@ class KeyVault(
         return VaultState.Unlocked(header, current.key)
     }
 
+    // ── other vaults in the folder (SPEC D-R44) ──────────────────────────────
+
+    private val olds = OldVaults(raw)
+
+    /** Another vault's key, for its copies of the header in the folder. */
+    class OldKey(val vaults: List<OldVault>, val key: DataKey)
+
+    /** An unlock, with the keys of other vaults in the folder that it found on the way. */
+    class Opened(val state: VaultState.Unlocked, val oldKeys: List<OldKey>)
+
+    /**
+     * As [unlockWithPassphrase], and collects the keys of the folder's other vaults: the stored
+     * key, when it is one of theirs (this phone's own earlier vault), or [passphrase], when the
+     * owner used one passphrase on both phones. When it finds any, the stored key is left as it
+     * is until [bringIn] has finished: it may be the only key to what has not moved yet.
+     */
+    fun openWithPassphrase(header: VaultHeader, passphrase: CharArray): Opened {
+        val key = Vault.unlockWithPassphrase(header, passphrase)
+        return opened(header, key) { oldKeys(header) { h -> deviceKeys.load(h.vaultId) ?: tryOrNull { Vault.unlockWithPassphrase(h, passphrase) } } }
+    }
+
+    /** As [openWithPassphrase]; only this phone's stored key can open another vault here. */
+    fun openWithRecoveryKey(header: VaultHeader, recoveryKey: String): Opened {
+        val key = Vault.unlockWithRecoveryKey(header, recoveryKey)
+        return opened(header, key) { oldKeys(header) { h -> deviceKeys.load(h.vaultId) } }
+    }
+
+    /**
+     * The stored key is kept back whenever it is another vault's, its header found in the folder
+     * or not: a sync app's clean-up or the owner can remove the header copy, and the files need
+     * only the key. A key that opens nothing here (another folder's vault) is replaced once
+     * [bringIn] has found nothing for it.
+     */
+    private fun opened(header: VaultHeader, key: DataKey, found: () -> List<OldKey>): Opened {
+        val old = try { found() } catch (e: Exception) { key.destroy(); throw e }
+        val storedId = deviceKeys.vaultId()
+        val stored = storedId?.takeIf { id -> id != header.vaultId && old.none { it.vaults.firstOrNull()?.header?.vaultId == id } }
+            ?.let { deviceKeys.load(it) }?.let { OldKey(emptyList(), it) }
+        val all = old + listOfNotNull(stored)
+        return Opened(if (all.isEmpty()) keep(header, key) else VaultState.Unlocked(header, key), all)
+    }
+
+    /** The folder's other vaults' headers. */
+    fun oldVaults(current: VaultHeader): List<OldVault> = olds.list(current)
+
+    /** Files waiting under another vault's key; [skip] leaves out paths known to open. */
+    fun waitingFiles(current: VaultState.Unlocked, skip: (String) -> Boolean): List<String> = olds.waiting(current.key, skip)
+
+    /**
+     * Which of [old] (from [oldVaults]) [secret] opens, a passphrase or a recovery key, with their
+     * keys. Reads nothing from the folder, so the caller can run its Argon2 anywhere.
+     */
+    fun openOld(old: List<OldVault>, secret: String, isRecoveryKey: Boolean): List<OldKey> = keysFor(old) { h ->
+        tryOrNull {
+            if (isRecoveryKey) Vault.unlockWithRecoveryKey(h, secret)
+            else secret.toCharArray().let { p -> try { Vault.unlockWithPassphrase(h, p) } finally { p.fill('\u0000') } }
+        }
+    }
+
+    /** The records [old] would bring in, per directory; reads only. */
+    fun idsToBringIn(current: VaultState.Unlocked, old: List<OldKey>): Map<String, List<String>> {
+        val ids = LinkedHashMap<String, MutableList<String>>()
+        for (o in old) for ((dir, list) in olds.ids(o.key, current.key)) ids.getOrPut(dir) { ArrayList() } += list
+        return ids
+    }
+
+    /** True when [passphrase] opens another vault in the folder: likely this phone's earlier one. */
+    fun opensOldVault(current: VaultHeader, passphrase: CharArray): Boolean =
+        oldKeys(current) { h -> tryOrNull { Vault.unlockWithPassphrase(h, passphrase) } }.onEach { it.key.destroy() }.isNotEmpty()
+
+    /** True when this phone's stored key is for another vault in the folder: the vault it used was replaced. */
+    fun replacedThisPhonesVault(current: VaultHeader): Boolean =
+        oldKeys(current) { h -> deviceKeys.load(h.vaultId) }.onEach { it.key.destroy() }.isNotEmpty()
+
+    /**
+     * Re-encrypts the files of each vault in [old] under [current]'s key, keeps their headers under
+     * the merged name, then keeps [current]'s key on this phone, and destroys the old keys. Returns
+     * the record ids brought in, per directory, and how many files moved. When it throws, the
+     * stored key is unchanged, so an unlock that found it asks again on the next start and carries
+     * on from where this stopped.
+     */
+    fun bringIn(current: VaultState.Unlocked, old: List<OldKey>): Brought {
+        val ids = LinkedHashMap<String, MutableList<String>>()
+        var files = 0
+        try {
+            for (o in old) {
+                val b = olds.bringIn(o.key, current.key)
+                for ((dir, list) in b.ids) ids.getOrPut(dir) { ArrayList() } += list
+                files += b.files
+                olds.markBroughtIn(o.vaults)
+            }
+            keep(current.header, current.key)
+        } finally {
+            old.forEach { it.key.destroy() }
+        }
+        return Brought(ids, files)
+    }
+
+    private fun oldKeys(current: VaultHeader, open: (VaultHeader) -> DataKey?): List<OldKey> = keysFor(olds.list(current), open)
+
+    private fun keysFor(old: List<OldVault>, open: (VaultHeader) -> DataKey?): List<OldKey> =
+        old.groupBy { it.header.vaultId }.mapNotNull { (_, copies) ->
+            open(copies.first().header)?.let { OldKey(copies, it) }
+        }
+
+    private inline fun tryOrNull(block: () -> DataKey): DataKey? = try { block() } catch (_: WrongSecretException) { null }
+
     /** Drops this phone's copy of the key; the passphrase or recovery key is needed again. */
     fun forgetOnThisDevice() = deviceKeys.clear()
 

@@ -30,7 +30,8 @@ class EncryptingFolderTest {
         fs.writeFile("friends/a.json", """{"name":"A"}""")
         disk.disk["friends/b.json"] = disk.disk.getValue("friends/a.json")
         disk.disk["friends/c.json"] = """{"name":"planted"}"""
-        failsWith(FolderError.READ_FAILED) { fs.readFile("friends/b.json") }
+        // Sealed text that does not open here reads as another vault's: the scan keeps it.
+        failsWith(FolderError.OTHER_KEY) { fs.readFile("friends/b.json") }
         failsWith(FolderError.READ_FAILED) { fs.readFile("friends/c.json") }
         assertEquals(setOf("friends/a.json"), fs.readFiles(listOf("friends/a.json", "friends/b.json", "friends/c.json")).keys)
     }

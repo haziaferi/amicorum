@@ -123,10 +123,23 @@ class Conflicts(private val store: CachedStore, private val records: Records) {
                 val conflicting = store.readFileJson(conflictPath) as? JsonObject
                 val canonical = store.readFileJson("${kind.dir}/$id.json") as? JsonObject
 
-                if (conflicting == null) { store.fsDelete(conflictPath); continue } // unreadable, nothing to salvage
+                if (conflicting == null) {
+                    // Another vault's copy waits for that vault's key; anything else is beyond salvage.
+                    if (!store.isOtherVaultsFile(conflictPath)) store.fsDelete(conflictPath)
+                    continue
+                }
                 if (canonical == null) {
+                    // Another vault's version: both wait until that vault is brought in, then settle.
+                    if (store.isOtherVaultsFile("${kind.dir}/$id.json")) continue
                     // No current version on this device: the conflict copy is the only one left.
                     adopt(kind, id, conflicting)
+                    store.fsDelete(conflictPath)
+                    autoResolved++
+                    continue
+                }
+
+                // The same record written twice, as two phones bringing in one old vault both do.
+                if (conflicting == canonical) {
                     store.fsDelete(conflictPath)
                     autoResolved++
                     continue
@@ -157,7 +170,7 @@ class Conflicts(private val store: CachedStore, private val records: Records) {
 
         // Avatar image conflicts: just a photo, not worth a resolution screen.
         for (name in scanDir("avatars")) {
-            if (conflictOf(name)?.ext == "b64") { store.fsDelete("avatars/$name"); autoResolved++ }
+            if (conflictOf(name)?.ext == "b64" && !store.isOtherVaultsFile("avatars/$name")) { store.fsDelete("avatars/$name"); autoResolved++ }
         }
 
         // Index and settings conflicts at the sync root: lists are merged, settings dropped.
@@ -166,6 +179,7 @@ class Conflicts(private val store: CachedStore, private val records: Records) {
             val kind = RecordKind.entries.firstOrNull { it.index == indexName }
             for ((conflictName, _) in rootConflicts.filter { it.second.base.lowercase() == indexName }) {
                 val conflicting = store.readFileJson(conflictName)
+                if (conflicting == null && store.isOtherVaultsFile(conflictName)) continue
                 if (kind != null && conflicting is JsonArray) mergeIndex(kind, conflicting, touched)
                 store.fsDelete(conflictName)
                 autoResolved++

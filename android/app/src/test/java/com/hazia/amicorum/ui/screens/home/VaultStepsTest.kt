@@ -25,6 +25,7 @@ import com.hazia.amicorum.data.CachedStore
 import com.hazia.amicorum.data.FakeFolder
 import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.data.VaultSession
+import com.hazia.amicorum.data.crypto.DataKey
 import com.hazia.amicorum.data.crypto.DeviceKeyFile
 import com.hazia.amicorum.data.crypto.FakeDeviceWrap
 import com.hazia.amicorum.data.crypto.FileCipher
@@ -33,6 +34,8 @@ import com.hazia.amicorum.data.crypto.Vault
 import com.hazia.amicorum.data.crypto.VaultFolder
 import com.hazia.amicorum.data.crypto.VaultState
 import com.hazia.amicorum.data.crypto.testKdf
+import com.hazia.amicorum.domain.Friend
+import com.hazia.amicorum.domain.Tag
 import com.hazia.amicorum.ui.sheets.Toaster
 import com.hazia.amicorum.ui.sheets.setThemed
 import com.hazia.amicorum.ui.sheets.settle
@@ -62,6 +65,16 @@ class VaultStepsTest {
         val folder = VaultFolder(disk)
         records = Records(CachedStore(folder)).also { it.seedIfEmpty() }   // the starter tags, in memory as at cold start
         return VaultSession(folder, KeyVault(disk, DeviceKeyFile(tmp.newFolder().resolve("k.json"), FakeDeviceWrap())) { testKdf() }, records, Dispatchers.Unconfined)
+    }
+
+    /**
+     * Settles, then lets a look at the folder that the frame started finish before settling again:
+     * the look runs on the store's folder thread, and a flush queues behind it there.
+     */
+    private fun settleFolder() {
+        compose.settle()
+        runBlocking { records.store.flushWrites() }
+        compose.settle()
     }
 
     private fun show(vault: VaultSession) {
@@ -216,7 +229,7 @@ class VaultStepsTest {
         compose.settle()
         compose.onNodeWithText("Waiting for your other device").assertExists()
         compose.mainClock.advanceTimeBy(WAIT_CHECK_MS * 2)
-        compose.settle()
+        settleFolder()
         assertTrue(disk.disk.isEmpty())
         assertEquals(VaultState.NeedsSetup, vault.state.value)
 
@@ -224,7 +237,7 @@ class VaultStepsTest {
         KeyVault(disk, DeviceKeyFile(tmp.newFolder().resolve("other.json"), FakeDeviceWrap())) { testKdf() }
             .setup("blue kettle moss river".toCharArray())
         compose.mainClock.advanceTimeBy(WAIT_CHECK_MS)
-        compose.settle()
+        settleFolder()
         assertTrue(vault.state.value is VaultState.NeedsSecret)
         compose.onNodeWithText("Unlock this folder").assertExists()
         assertEquals(setOf(Vault.HEADER_PATH), disk.disk.keys)
@@ -255,12 +268,12 @@ class VaultStepsTest {
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         disk.disk[Vault.HEADER_PATH] = otherDevicesHeader()
         compose.mainClock.advanceTimeBy(WAIT_CHECK_MS * 3)
-        compose.settle()
+        settleFolder()
         assertEquals(VaultState.NeedsSetup, vault.state.value)
 
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.mainClock.advanceTimeBy(WAIT_CHECK_MS)
-        compose.settle()
+        settleFolder()
         assertTrue(vault.state.value is VaultState.NeedsSecret)
     }
 
@@ -272,7 +285,7 @@ class VaultStepsTest {
         compose.onNodeWithText("The vault file is missing").assertExists()
         disk.disk[Vault.HEADER_PATH] = otherDevicesHeader()
         compose.mainClock.advanceTimeBy(WAIT_CHECK_MS)
-        compose.settle()
+        settleFolder()
         compose.onNodeWithText("Unlock this folder").assertExists()
     }
 
@@ -295,6 +308,155 @@ class VaultStepsTest {
         assertEquals(ARRIVED_DURING_SETUP, Toaster.current.value?.text)
         // The other device's vault is untouched; this phone's setup wrote nothing.
         assertEquals(mapOf(Vault.HEADER_PATH to arrived), disk.disk.toMap())
+    }
+
+    // ── another vault in the folder (SPEC D-R44) ──────────────────────────────
+
+    private val conflictHeader = "amicorum-vault.sync-conflict-20261213-120000-Q7NWPH2.json"
+
+    /** Sets this phone up with its own vault, through the session as the steps do. */
+    private fun setUpHere(vault: VaultSession, passphrase: String) = runBlocking {
+        vault.refresh()
+        val p = vault.prepare(passphrase.toCharArray())
+        vault.commit(p, p.recoveryKey)
+    }
+
+    /** A vault made on another phone: its header and key. */
+    private fun madeElsewhere(passphrase: String): Pair<String, DataKey> {
+        val elsewhere = FakeFolder()
+        val made = KeyVault(elsewhere, DeviceKeyFile(tmp.newFolder().resolve("elsewhere.json"), FakeDeviceWrap())) { testKdf() }
+            .setup(passphrase.toCharArray())
+        return elsewhere.disk.getValue(Vault.HEADER_PATH) to made.state.key
+    }
+
+    private fun seal(key: DataKey, path: String, text: String) { disk.disk[path] = FileCipher.seal(key, path, text) }
+
+    @Test fun aPhoneWhoseVaultWasReplacedBringsItsPeopleIntoTheOneThatWon() {
+        // Case 3: this phone has a vault with Ana in it.
+        val vault = session()
+        setUpHere(vault, "blue kettle moss river")
+        records.saveTag(Tag(id = "famold", name = "Family", cadenceDays = 30))
+        records.saveFriend(Friend(id = "ana", name = "Ana", tags = listOf("famold")))
+        runBlocking { records.store.flushWrites() }
+        // A second phone set up its own vault before the sync met; its header won, with its own starter tag.
+        val (header, key) = madeElsewhere("green ladder salt wind")
+        disk.disk[conflictHeader] = disk.disk.getValue(Vault.HEADER_PATH)
+        disk.disk[Vault.HEADER_PATH] = header
+        // Its tag list won too; this phone's is now a conflict copy, as Syncthing leaves it.
+        disk.disk["tag_index.sync-conflict-20261213-120000-Q7NWPH2.json"] = disk.disk.getValue("tag_index.json")
+        seal(key, "tags/famnew.json", """{"id":"famnew","name":"Family","cadenceDays":30}""")
+        // The owner made two "Work" tags there on purpose; nothing brought in shares their name.
+        seal(key, "tags/work1.json", """{"id":"work1","name":"Work"}""")
+        seal(key, "tags/work2.json", """{"id":"work2","name":"Work"}""")
+        seal(key, "tag_index.json", """["famnew","work1","work2"]""")
+
+        show(vault)
+        compose.onNodeWithText(REPLACED_INTRO).assertExists()
+        compose.onNodeWithTag("vault-unlock-passphrase").performTextInput("blue kettle moss river")
+        compose.onNodeWithTag("vault-unlock").performClick()
+        compose.settle()
+        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText(OLD_PASSPHRASE)).fetchSemanticsNodes().isNotEmpty() }
+
+        compose.onNodeWithTag("vault-unlock-passphrase").performTextClearance()
+        compose.onNodeWithTag("vault-unlock-passphrase").performTextInput("green ladder salt wind")
+        compose.onNodeWithTag("vault-unlock").performClick()
+        compose.waitUntil(5000) { vault.state.value is VaultState.Unlocked }
+        compose.settle()
+
+        assertEquals(broughtIn(1), Toaster.current.value?.text)
+        assertEquals(listOf("Ana"), records.listFriends().map { it.name })
+        // Both phones had a "Family" tag; the one Ana uses stays, the other phone's unused one goes.
+        assertEquals(listOf("famold"), records.listTags().filter { it.name == "Family" }.map { it.id })
+        assertEquals(listOf("famold"), records.getFriend("ana")?.tags)
+        assertEquals(setOf("work1", "work2"), records.listTags().filter { it.name == "Work" }.map { it.id }.toSet())
+        assertFalse(vault.oldVaultWaiting.value)
+        assertFalse(conflictHeader in disk.disk)
+        assertTrue(disk.disk.keys.any { it.startsWith("amicorum-vault.merged-") })
+    }
+
+    @Test fun aKeyWithNothingLeftToBringInSaysSoAndTheBannerGoes() {
+        val vault = session()
+        setUpHere(vault, "green ladder salt wind")
+        val (header, _) = madeElsewhere("blue kettle moss river")
+        disk.disk[conflictHeader] = header
+        // A file no key here opens: damaged, or a vault whose header never arrived.
+        val (_, thirdKey) = madeElsewhere("third vault passphrase")
+        seal(thirdKey, "friends/zed.json", """{"id":"zed","name":"Zed"}""")
+        val zed = disk.disk.getValue("friends/zed.json")
+        assertTrue(runBlocking { vault.checkOldVaults() })
+
+        compose.setThemed { OldVaultSheet(vault, onClosed = {}) }
+        compose.settle()
+        compose.onNodeWithTag("old-vault-passphrase").performTextInput("blue kettle moss river")
+        compose.onNodeWithTag("old-vault-bring-in").performClick()
+        compose.waitUntil(5000) { Toaster.current.value?.text == NOTHING_LEFT }
+        assertFalse(vault.oldVaultWaiting.value)
+        assertEquals(zed, disk.disk["friends/zed.json"])
+    }
+
+    @Test fun anotherVaultsFilesWaitForItsPassphraseAndThenComeIn() {
+        val vault = session()
+        setUpHere(vault, "green ladder salt wind")
+        val (header, key) = madeElsewhere("blue kettle moss river")
+        disk.disk[conflictHeader] = header
+        seal(key, "friends/ana.json", """{"id":"ana","name":"Ana"}""")
+        assertTrue(runBlocking { vault.checkOldVaults() })
+
+        compose.setThemed { OldVaultSheet(vault, onClosed = {}) }
+        compose.settle()
+        compose.onNodeWithTag("old-vault-passphrase").performTextInput("not the right one")
+        compose.onNodeWithTag("old-vault-bring-in").performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText("That passphrase doesn’t open the other vault.")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(records.listFriends().isEmpty())
+
+        compose.onNodeWithTag("old-vault-passphrase").performTextClearance()
+        compose.onNodeWithTag("old-vault-passphrase").performTextInput("blue kettle moss river")
+        compose.onNodeWithTag("old-vault-bring-in").performClick()
+        compose.waitUntil(5000) { records.getFriend("ana") != null }
+        compose.settle()
+        assertEquals("1 person brought in", Toaster.current.value?.text)
+        assertFalse(vault.oldVaultWaiting.value)
+    }
+
+    @Test fun anotherVaultsFilesComeInWithItsRecoveryKeyToo() {
+        val vault = session()
+        setUpHere(vault, "green ladder salt wind")
+        val elsewhere = FakeFolder()
+        val made = KeyVault(elsewhere, DeviceKeyFile(tmp.newFolder().resolve("elsewhere.json"), FakeDeviceWrap())) { testKdf() }
+            .setup("blue kettle moss river".toCharArray())
+        disk.disk[conflictHeader] = elsewhere.disk.getValue(Vault.HEADER_PATH)
+        seal(made.state.key, "friends/ana.json", """{"id":"ana","name":"Ana"}""")
+        assertTrue(runBlocking { vault.checkOldVaults() })
+
+        compose.setThemed { OldVaultSheet(vault, onClosed = {}) }
+        compose.settle()
+        compose.onNodeWithTag("old-vault-switch").performClick()
+        compose.settle()
+        compose.onNodeWithTag("old-vault-key").performTextInput("AAAA-BBBB-CCCC-DDDD")
+        compose.onNodeWithTag("old-vault-bring-in").performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText("That recovery key doesn’t open the other vault.")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(records.listFriends().isEmpty())
+
+        compose.onNodeWithTag("old-vault-key").performTextClearance()
+        compose.onNodeWithTag("old-vault-key").performTextInput(made.recoveryKey!!)
+        compose.onNodeWithTag("old-vault-bring-in").performClick()
+        compose.waitUntil(5000) { records.getFriend("ana") != null }
+        compose.settle()
+        assertEquals("1 person brought in", Toaster.current.value?.text)
+        assertFalse(vault.oldVaultWaiting.value)
+    }
+
+    @Test fun anotherVaultsBannerGoesWhenTheFolderNoLongerOpens() {
+        val vault = session()
+        setUpHere(vault, "green ladder salt wind")
+        val (header, key) = madeElsewhere("blue kettle moss river")
+        disk.disk[conflictHeader] = header
+        seal(key, "friends/ana.json", """{"id":"ana","name":"Ana"}""")
+        assertTrue(runBlocking { vault.checkOldVaults() })
+
+        disk.disk.remove(Vault.HEADER_PATH)
+        assertEquals(VaultState.HeaderMissing, runBlocking { vault.refresh() })
+        assertFalse(vault.oldVaultWaiting.value)
     }
 
     @Test fun aPlainFolderSaysWhyAndOffersAnother() {

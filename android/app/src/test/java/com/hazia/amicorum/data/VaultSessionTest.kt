@@ -9,11 +9,16 @@ import com.hazia.amicorum.data.crypto.VaultFolder
 import com.hazia.amicorum.data.crypto.VaultState
 import com.hazia.amicorum.data.crypto.testKdf
 import com.hazia.amicorum.domain.Friend
+import com.hazia.amicorum.domain.Keys
+import com.hazia.amicorum.domain.Tag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -32,12 +37,13 @@ class VaultSessionTest {
     private inner class Install(
         val phone: Phone = Phone(),
         io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Unconfined,
+        raw: FolderFs = disk,
     ) {
-        val folder = VaultFolder(disk)
+        val folder = VaultFolder(raw)
         val store = CachedStore(folder)
         val records = Records(store).also { it.effects = effects }
         val session = SyncSession(store, records, Conflicts(store, records), folderChanged = { vault.refresh() }, holdsUnopenedData = { vault.holdsUnopenedData })
-        val vault = VaultSession(folder, KeyVault(disk, DeviceKeyFile(phone.keyFile, phone.wrap)) { testKdf() }, records, io)
+        val vault = VaultSession(folder, KeyVault(raw, DeviceKeyFile(phone.keyFile, phone.wrap)) { testKdf() }, records, io)
         val backup = Backup(store, records, folder::openCopy) { "t1" }
 
         suspend fun coldStart() { vault.refresh(); session.start() }
@@ -58,6 +64,117 @@ class VaultSessionTest {
     }
 
     private fun plainTextOnDisk(): List<String> = disk.disk.filter { (path, text) -> path != Vault.HEADER_PATH && !text.startsWith(FileCipher.MAGIC) }.keys.toList()
+
+    /**
+     * Counts calls that overlap. On a real folder an overlap is a listing in the middle of a
+     * write's swap, which takes the write's ".bak" for a crashed one (SafFolder.recoverInterrupted).
+     */
+    private class OneAtATime(private val inner: FolderFs) : FolderFs by inner {
+        private val busy = java.util.concurrent.atomic.AtomicInteger()
+        val overlaps = java.util.concurrent.atomic.AtomicInteger()
+        private fun <T> one(block: () -> T): T {
+            if (busy.incrementAndGet() > 1) overlaps.incrementAndGet()
+            try { Thread.sleep(2); return block() } finally { busy.decrementAndGet() }
+        }
+        override fun writeFile(path: String, data: String) = one { inner.writeFile(path, data) }
+        override fun readFile(path: String) = one { inner.readFile(path) }
+        override fun readFiles(paths: List<String>) = one { inner.readFiles(paths) }
+        override fun deleteFile(path: String) = one { inner.deleteFile(path) }
+        override fun readdir(path: String) = one { inner.readdir(path) }
+    }
+
+    @Test fun lookingForAnotherVaultNeverOverlapsTheStoresOwnWrites() = runBlocking {
+        val raw = OneAtATime(disk)
+        val phone = Install(io = Dispatchers.IO, raw = raw)
+        phone.coldStart()
+        phone.setUp()
+        // Another vault's header, so each look lists every directory.
+        disk.disk["amicorum-vault.sync-conflict-20261213-120000-Q7NWPH2.json"] =
+            Vault.encode(Vault.create("other phone".toCharArray(), withRecoveryKey = false, kdf = testKdf()).header)
+        raw.overlaps.set(0)
+        val looks = launch(Dispatchers.IO) { repeat(20) { phone.vault.checkOldVaults() } }
+        repeat(30) { phone.records.saveFriend(Friend(id = "f$it", name = "F $it")) }
+        looks.join()
+        phone.store.flushWrites()
+        assertEquals("folder calls that overlapped", 0, raw.overlaps.get())
+    }
+
+    /** Runs [then] once, right after the first write of [path]. */
+    private class AfterWriteOf(private val inner: FolderFs, private val path: String) : FolderFs by inner {
+        var then: (() -> Unit)? = null
+        override fun writeFile(path: String, data: String) {
+            inner.writeFile(path, data)
+            if (path == this.path) then?.also { then = null }?.invoke()
+        }
+    }
+
+    @Test fun aSaveDuringABringInKeepsTheBroughtPeopleListed() = runBlocking {
+        val raw = AfterWriteOf(disk, "friend_index.json")
+        val phone = Install(raw = raw)
+        phone.coldStart()
+        phone.setUp()
+        val other = Vault.create("other phone".toCharArray(), withRecoveryKey = false, kdf = testKdf())
+        disk.disk["amicorum-vault.sync-conflict-20261213-120000-Q7NWPH2.json"] = Vault.encode(other.header)
+        disk.disk["friends/ana.json"] = FileCipher.seal(other.key, "friends/ana.json", """{"id":"ana","name":"Ana"}""")
+        assertTrue(phone.vault.checkOldVaults())
+        // The owner saves someone just as the bring-in has written the list: that save queues the
+        // cached list, which does not have Ana yet.
+        raw.then = { phone.records.saveFriend(Friend(id = "cara", name = "Cara")) }
+        assertEquals(1, phone.vault.bringInOldVault("other phone", isRecoveryKey = false))
+        phone.store.flushWrites()
+        assertEquals(setOf("Ana", "Cara"), phone.records.listFriends().map { it.name }.toSet())
+        // And on disk, as the next start reads it.
+        val again = Install(phone.phone)
+        again.coldStart()
+        assertEquals(setOf("Ana", "Cara"), again.records.listFriends().map { it.name }.toSet())
+    }
+
+    /** Fails every write of [path] while [failing]. */
+    private class FailingWritesOf(private val inner: FolderFs, private val path: String) : FolderFs by inner {
+        var failing = false
+        override fun writeFile(path: String, data: String) {
+            if (failing && path == this.path) throw FolderException(FolderError.WRITE_FAILED)
+            inner.writeFile(path, data)
+        }
+    }
+
+    @Test fun aBringInFromTheBannerThatStopsPartWayKeepsWhatMovedListed() = runBlocking {
+        val raw = FailingWritesOf(disk, "friends/bo.json")
+        val phone = Install(raw = raw)
+        phone.coldStart()
+        phone.setUp()
+        val other = Vault.create("other phone".toCharArray(), withRecoveryKey = false, kdf = testKdf())
+        disk.disk["amicorum-vault.sync-conflict-20261213-120000-Q7NWPH2.json"] = Vault.encode(other.header)
+        for (id in listOf("ana", "bo")) disk.disk["friends/$id.json"] = FileCipher.seal(other.key, "friends/$id.json", """{"id":"$id","name":"${id.replaceFirstChar(Char::uppercase)}"}""")
+        assertTrue(phone.vault.checkOldVaults())
+        raw.failing = true
+        assertThrows(FolderException::class.java) { runBlocking { phone.vault.bringInOldVault("other phone", isRecoveryKey = false) } }
+        raw.failing = false
+        // Ana moved before the failure and shows; the owner's next save writes the cached list.
+        assertEquals(setOf("Ana"), phone.records.listFriends().map { it.name }.toSet())
+        phone.records.saveFriend(Friend(id = "cara", name = "Cara"))
+        phone.store.flushWrites()
+
+        val again = Install(phone.phone)
+        again.coldStart()
+        assertEquals(setOf("Ana", "Cara"), again.records.listFriends().map { it.name }.toSet())
+        assertTrue("Bo still waits", again.vault.checkOldVaults())
+        assertEquals(1, again.vault.bringInOldVault("other phone", isRecoveryKey = false))
+        assertEquals(setOf("Ana", "Bo", "Cara"), again.records.listFriends().map { it.name }.toSet())
+    }
+
+    @Test fun startersMadeTwiceStayWhileAListedPersonDoesNotOpen() = runBlocking {
+        val phone = Install()
+        phone.coldStart()
+        phone.setUp()
+        phone.records.saveTag(Tag(id = "famnew", name = "Family"))
+        phone.records.saveTag(Tag(id = "famold", name = "Family"))
+        // Zed is listed and his file does not open yet: he may be the one using either tag.
+        phone.store.write(Keys.FRIEND_INDEX, JsonArray(listOf(JsonPrimitive("zed"))))
+        val family = phone.records.listTags().count { it.name == "Family" } // setup's own starter too
+        assertEquals(0, phone.records.dropDuplicateTags(setOf("famold")))
+        assertEquals(family, phone.records.listTags().count { it.name == "Family" })
+    }
 
     @Test fun beforeSetupNothingIsWrittenAndAfterItEverythingIsEncrypted() = runBlocking {
         val phone = Install()

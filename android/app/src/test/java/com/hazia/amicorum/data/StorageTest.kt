@@ -15,6 +15,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -53,6 +54,8 @@ open class StorageTest {
     protected open fun folder(disk: FakeFolder): FolderFs = disk
     protected open fun stored(path: String, text: String): String = text
     protected open fun readStored(path: String, onDisk: String): String = onDisk
+    /** [text] sealed under another vault's key; null where files are plain and no other key exists. */
+    protected open fun sealedByAnotherVault(path: String, text: String): String? = null
 
     private fun put(path: String, v: Any?) { fs.disk[path] = stored(path, if (v is String) v else json(v).toString()) }
     private fun onDisk(path: String): JsonElement? = fs.disk[path]?.let { parseJson(readStored(path, it)) }
@@ -300,6 +303,50 @@ open class StorageTest {
         assertEquals(2, r.autoResolved)
         assertEquals("blue", onDisk("settings.json")!!.jsonObject["skin"]!!.jsonPrimitive.content)
         assertEquals(emptyList<String>(), fs.listing("avatars"))
+    }
+
+    @Test fun conflictAnIdenticalCopyIsDroppedWithoutAsking() = runBlocking {
+        val same = friend("f1", "name" to "same", "updatedAt" to 100)
+        put("friends/f1.json", same)
+        put(conflict("f1"), same)
+        val r = conflicts.check()
+        assertEquals(1, r.autoResolved)
+        assertEquals(0, r.pending.size)
+        assertFalse(conflict("f1") in fs.disk)
+        assertFalse(fs.disk.keys.any { it.contains(".lost-") })
+    }
+
+    @Test fun conflictCopiesUnderAnotherVaultsKeyAreKeptForThatKey() = runBlocking {
+        assumeTrue("plain files have no other key", sealedByAnotherVault("x", "x") != null)
+        put("friends/f1.json", friend("f1", "updatedAt" to 300))
+        put("friend_index.json", listOf("f1"))
+        put("settings.json", mapOf("skin" to "blue"))
+        val theirs = listOf(
+            conflict("f1") to friend("f1", "name" to "theirs", "updatedAt" to 400).toString(),
+            conflict("f2") to friend("f2").toString(),
+            "friend_index.sync-conflict-20261012-101500-ABCDEFG.json" to "[\"f2\"]",
+            "settings.sync-conflict-20261012-101500-ABCDEFG.json" to "{\"skin\":\"rose\"}",
+            "avatars/f1.sync-conflict-20261012-101500-ABCDEFG.b64" to "QUJD",
+        )
+        for ((p, text) in theirs) fs.disk[p] = sealedByAnotherVault(p, text)!!
+        val before = theirs.associate { (p, _) -> p to fs.disk[p] }
+        val r = conflicts.check()
+        for ((p, _) in theirs) assertEquals(p, before[p], fs.disk[p])
+        assertEquals(0, r.pending.size)
+    }
+
+    @Test fun aRecordUnderAnotherVaultsKeyIsNotOverwrittenByItsConflictCopy() = runBlocking {
+        assumeTrue("plain files have no other key", sealedByAnotherVault("x", "x") != null)
+        // The other vault wrote the record last, so its version holds the name; this vault's is the copy.
+        val theirs = sealedByAnotherVault("friends/f1.json", friend("f1", "name" to "theirs", "updatedAt" to 400).toString())!!
+        fs.disk["friends/f1.json"] = theirs
+        put(conflict("f1"), friend("f1", "name" to "ours", "updatedAt" to 300))
+        put("friend_index.json", listOf("f1"))
+        val r = conflicts.check()
+        // Both wait for that vault's key; the scan settles them once it is brought in.
+        assertEquals(theirs, fs.disk["friends/f1.json"])
+        assertTrue(conflict("f1") in fs.disk)
+        assertEquals(0, r.autoResolved)
     }
 
     // ── adopting a picked folder ─────────────────────────────────────────────

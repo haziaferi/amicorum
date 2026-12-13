@@ -261,6 +261,13 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
     LaunchedEffect(vaultState) { if (vaultState.needsOwner()) vaultOpen = true }
     val vaultShowing = vaultOpen && vaultState.needsOwner() && deps.vault != null
     SecureWhile(vaultShowing)
+    // Another vault's files in the folder (SPEC D-R44), looked for on each unlock and resume.
+    val noOld = remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
+    val oldWaiting by (deps.vault?.oldVaultWaiting ?: noOld).collectAsStateWithLifecycle()
+    var oldOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(vaultState, resumes) { if (vaultState is VaultState.Unlocked) deps.vault?.checkOldVaults() }
+    // Closed when nothing waits any more, so it does not open by itself the next time something does.
+    LaunchedEffect(oldWaiting) { if (!oldWaiting) oldOpen = false }
 
     val runStep: () -> Unit = {
         when (onboarding.beginPrimary()) {
@@ -326,6 +333,9 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
                 }
                 Banner({ Glyph(AppIcon.WARN, 16.dp, it) }, text, "vault-banner") { vaultOpen = true }
             }
+            if (oldWaiting && !readOnly) {
+                Banner({ Glyph(AppIcon.WARN, 16.dp, it) }, OLD_VAULT_BANNER, "old-vault-banner") { oldOpen = true }
+            }
             if (pending.isNotEmpty()) {
                 Banner({ Glyph(AppIcon.WARN, 16.dp, it) }, plural(pending.size, " sync conflict", " sync conflicts") + " found — tap to resolve", "conflict-banner") { conflictsOpen = true }
             }
@@ -369,6 +379,7 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
     // Keyed: each step is a sheet of its own, not the last one's composition (and its closing state) reused.
     deps.vault?.let { v ->
         VaultSteps(v, vaultState, vaultOpen, onClosed = { vaultOpen = false }, chooseFolder = { folderLauncher.launch(null) }, inSyncFolder = deps.inSyncFolder)
+        if (oldOpen && oldWaiting && !readOnly) OldVaultSheet(v, onClosed = { oldOpen = false })
     }
     // The other first-run steps wait behind the vault steps.
     if (!vaultShowing) onboarding.current?.let { step -> key(step) { OnboardingSheet(step, onPrimary = runStep, onDismiss = onboarding::dismiss) } }

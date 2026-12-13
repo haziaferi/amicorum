@@ -44,7 +44,7 @@ screen is a content-discretion question (the owner decided it on 2026-12-11).
 | Screen | Section order | Emphasis | Depth | Why |
 |---|---|---|---|---|
 | 1 Choose folder (existing) | what it is for · pick folder · Not now | pick folder | 1 | unchanged; skipping is fine here: no folder, nothing stored |
-| 1b Another device? (added 2026-12-13, SPEC Q-R44) | why it matters · "Yes, on another phone or tablet" · "No, this is the first" | the answer | 1 | exempt; only for an empty folder, which a second phone's unsynced folder also is |
+| 1b Another device? (added 2026-12-13, SPEC D-R44) | why it matters · "Yes, on another phone or tablet" · "No, this is the first" | the answer | 1 | exempt; only for an empty folder, which a second phone's unsynced folder also is |
 | 1c Waiting for the other device | what is missing · "Nothing has arrived yet." · "Set up a new vault instead" · Check now | Check now | 1 | exempt; looks again every 3 s and becomes 2d when the vault arrives |
 | 2a Create passphrase | what it protects (one line) · passphrase · repeat · guidance line · Suggest one · Continue | the passphrase field | 1 | exempt, no register |
 | 2b Recovery key | the key · Copy / Save as file · why it matters · Continue · "Don't make one" (last, quiet) | the key | 1 | exempt |

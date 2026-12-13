@@ -18,6 +18,11 @@ object FolderError {
     const val FOLDER_UNAVAILABLE = "FOLDER_UNAVAILABLE"
     const val NOT_FOUND = "NOT_FOUND"
     const val READ_FAILED = "READ_FAILED"
+    /**
+     * The file is encrypted but does not open here: another vault's file (SPEC D-R44), or this
+     * vault's moved from another path, which the path binding cannot tell apart. Kept, not deleted.
+     */
+    const val OTHER_KEY = "OTHER_KEY"
     const val WRITE_FAILED = "WRITE_FAILED"
     const val MISSING_PATH = "MISSING_PATH"
     const val PICKER_CANCELLED = "PICKER_CANCELLED"
