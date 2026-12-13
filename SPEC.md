@@ -2012,7 +2012,7 @@ any sheet it is asked from. `confirm()` (`AskSheet.kt:63`) resolves to true on c
 sheet closes (Cancel, Close, back, a scrim tap), and a second question replaces an unanswered
 first, which resolves to no (`AskSheet.kt:53`). A prompt focuses its field once the sheet has
 finished sliding in, so the keyboard comes up (`AskSheet.kt:100`). The passphrase and check steps
-of the vault do the same (`VaultSheets.kt:292`, `VaultSheets.kt:352`), all through
+of the vault do the same (`VaultSheets.kt:388`, `VaultSheets.kt:448`), all through
 `FocusWhenSettled()` (`SheetCore.kt:115`): a field focused mid-slide gets a password manager's
 popup placed where the field was. On the 6T (Android 11) with AliasVault on, that was off the
 bottom of the screen, where the popup still held the window's focus, so Back froze the app
@@ -2977,7 +2977,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** Without it, a forgotten passphrase loses the data for good, by design (roadmap §3). Entering the whole key runs the real recovery check, so a saved copy with a typo is caught while it can still be fixed. A key saved in the sync folder would sync next to the data it unlocks. Left to itself the picker reopens the last folder picked, which right after setup is the sync folder.
 
-**Evidence:** `RecoveryKey` (`RecoveryKey.kt:8`) and its `parse()` (`RecoveryKey.kt:32-52`); `commit()` (`KeyVault.kt:105-113`); `copySensitive()` (`VaultSheets.kt:207`); `clearIfOurs()` (`VaultSheets.kt:217`); the refusal, `inSyncFolder` (`VaultSheets.kt:109-114`), which asks `holds()` (`SafFolder.kt:50`); the picker's start, `CreateKeyFile` (`VaultSheets.kt:197`).
+**Evidence:** `RecoveryKey` (`RecoveryKey.kt:8`) and its `parse()` (`RecoveryKey.kt:32-52`); `commit()` (`KeyVault.kt:105-113`); `copySensitive()` (`VaultSheets.kt:239`); `clearIfOurs()` (`VaultSheets.kt:249`); the refusal, `inSyncFolder` (`VaultSheets.kt:130-135`), which asks `holds()` (`SafFolder.kt:50`); the picker's start, `CreateKeyFile` (`VaultSheets.kt:229`).
 
 **Acceptance:** `CryptoTest` passes its three `recoveryKey…` tests; `SetupAndRulesTest` passes `aWrongKeyCommitsNothingAndTheRightOneInAnyCaseOrSpacingDoes`; `VaultStepsTest` passes `setupWritesTheVaultOnlyWhenTheSavedKeyMatches`, `showingTheKeyAgainKeepsTheSameKey`, `saveAsFileOpensThePickerInDownloadsNotTheSyncFolder` and `thePassphraseFieldTakesFocusOnlyOnceTheSheetHasSlidIn`. Not covered by a test, checked on the 9 Pro on 2026-12-12: the sensitive mark (the system clipboard preview showed dots), the clearing of the clipboard (paste in the check step gave nothing), the refusal of the sync folder, the picker opening in Downloads right after a folder pick, and the password keyboard on the passphrase and key fields. On the 6T (Android 11) the same day: the picker opening in Downloads, the password keyboard, paste in the check step giving nothing, and, with AliasVault on, its popup opening under the passphrase field once focus waited for the sheet, with Back closing it and no freeze. The 6T has no clipboard preview to show the mark, and the refusal of the sync folder was not reached there.
 
@@ -2985,13 +2985,13 @@ Substrings are not checked: NIST compares the whole secret.
 
 ### D-R38 · Setup writes nothing until the key is checked
 
-**Rule:** Setup runs in three sheets: passphrase, recovery key, check. Argon2id runs after the passphrase step and the new vault stays in memory; nothing reaches the folder or the phone's key store until the check passes. Closing a sheet before then discards it and leaves the folder as it was. Once the check passes, writing the header, storing the phone's key and loading the folder finish even if the sheet is closed. Setup refuses a folder that already holds a vault or app data, also when one arrives while the steps are open.
+**Rule:** Setup first asks whether Amicorum already keeps this folder on another phone or tablet. "No, this is the first" starts setup. "Yes" makes nothing: a waiting sheet looks at the folder every 3 seconds while the app is in front, or on "Check now", and turns into the unlock as soon as the other device's vault arrives; "Set up a new vault instead" leaves it for setup. Setup then runs in three sheets: passphrase, recovery key, check. Argon2id runs after the passphrase step and the new vault stays in memory; nothing reaches the folder or the phone's key store until the check passes. Closing a sheet before then discards it and leaves the folder as it was. Once the check passes, writing the header, storing the phone's key and loading the folder finish even if the sheet is closed. Setup refuses a folder that already holds a vault or app data, also when one arrives while the steps are open; then the new vault is dropped, a toast says the other device's data arrived, and the steps move on to its unlock.
 
-**Why:** A swiped sheet, or the system ending the app while the owner saves the key in a password manager, would otherwise leave a vault whose key is gone. In the scoring, writing the vault before the check never reached the front.
+**Why:** A swiped sheet, or the system ending the app while the owner saves the key in a password manager, would otherwise leave a vault whose key is gone. In the scoring, writing the vault before the check never reached the front. A second phone whose sync app has not copied the folder yet sees it empty too; a vault made there hides the first phone's data (Q-R44), so the question comes before anything is made.
 
-**Evidence:** `Pending` (`KeyVault.kt:52-65`); `prepare()` (`KeyVault.kt:94-97`); `commit()` (`KeyVault.kt:105-113`); the sheets' `close()` (`VaultSheets.kt:99-104`); the session's `commit()` (`VaultSession.kt:77-78`), outside the sheet's cancellation.
+**Evidence:** the question, `OtherDeviceSheet()` (`VaultSheets.kt:311-317`); the wait, `WaitingSheet()` (`VaultSheets.kt:334-343`), looking only while the app is in front (`WatchFolder()`, `VaultSheets.kt:354-364`) and `WAIT_CHECK_MS` (`VaultSheets.kt:326`); the first step for an empty folder (`VaultSheets.kt:209`); `Pending` (`KeyVault.kt:52-65`); `prepare()` (`KeyVault.kt:94-97`); `commit()` (`KeyVault.kt:105-113`); the sheets' `close()` (`VaultSheets.kt:107-112`); a vault arriving mid-setup, `arrivedInstead()` (`VaultSheets.kt:119-125`); the session's `commit()` (`VaultSession.kt:77-78`), outside the sheet's cancellation.
 
-**Acceptance:** `SetupAndRulesTest` passes `prepareWritesNothingAndADroppedSetupLeavesTheFolderNew`, `commitRefusesWhenTheFolderGainedAVaultMeanwhile`, `discardingAfterCommitKeepsTheVaultsKey` and `aDiscardedSetupCannotBeCommitted`; `VaultStepsTest` passes `closingDuringSetupWritesNothing`; `VaultSessionTest` passes `closingTheSheetDuringCheckAndFinishStillOpensTheVault`.
+**Acceptance:** `SetupAndRulesTest` passes `prepareWritesNothingAndADroppedSetupLeavesTheFolderNew`, `commitRefusesWhenTheFolderGainedAVaultMeanwhile`, `discardingAfterCommitKeepsTheVaultsKey` and `aDiscardedSetupCannotBeCommitted`; `VaultStepsTest` passes `closingDuringSetupWritesNothing`, `anEmptyFolderFirstAsksWhetherAnotherDeviceUsesIt`, `waitingForTheOtherDeviceWritesNothingAndUnlocksWhenItsVaultArrives`, `waitingCanStillTurnIntoANewVault`, `theWaitStopsLookingWhileTheAppIsInTheBackground` and `aVaultArrivingDuringSetupMovesToItsUnlockInsteadOfAnError`; `VaultSessionTest` passes `closingTheSheetDuringCheckAndFinishStillOpensTheVault`.
 
 **Since:** 2026-12-11 · builder · own words
 
@@ -3020,13 +3020,13 @@ Substrings are not checked: NIST compares the whole secret.
 | NeedsSecret | a header this phone has no key for | "Unlock this folder": the passphrase, or the recovery key instead |
 | Unlocked | a header and this phone's key for it | none |
 | PlainData | app data in plain text, no header (a forgetmenot folder) | "This folder isn’t encrypted": choose another folder; moving it in is phase P3 |
-| HeaderMissing | encrypted files, no header | "The vault file is missing": try again, or choose another folder |
+| HeaderMissing | encrypted files, no header | "The vault file is missing": looks again every 3 seconds while the app is in front; try again, or choose another folder |
 | UnknownHeader | a header this build cannot read, or outside the limits in R34 | "This vault can’t be read": the same two |
 | Unavailable | the folder could not be read | "Couldn’t read the folder": the same two |
 
-**Evidence:** `VaultState` (`KeyVault.kt:9-32`); `open()` (`KeyVault.kt:67-81`) and `dataWithoutHeader()` (`KeyVault.kt:148-167`); `firstStep()` (`VaultSheets.kt:176-180`); `FolderStateSheet()` (`VaultSheets.kt:407`); `retry()` (`VaultSession.kt:58-67`).
+**Evidence:** `VaultState` (`KeyVault.kt:9-32`); `open()` (`KeyVault.kt:67-81`) and `dataWithoutHeader()` (`KeyVault.kt:148-167`); `firstStep()` (`VaultSheets.kt:208-212`); `FolderStateSheet()` (`VaultSheets.kt:503`), which keeps looking while the vault file is missing (`VaultSheets.kt:505`); `retry()` (`VaultSession.kt:58-67`).
 
-**Acceptance:** `KeyVaultTest` passes its state tests, from `anEmptyFolderNeedsSetupNoFolderAndAGoneFolderSaySo` to `aDamagedOrForeignHeaderIsUnknownHeader`; `VaultStepsTest` passes `aPlainFolderSaysWhyAndOffersAnother` and `aLockedFolderUnlocksWithItsPassphraseOrRecoveryKey`; `VaultSessionTest` passes `tryAgainAfterAnUnreadableStartLoadsTheFolderBeforeAnythingIsSaved`.
+**Acceptance:** `KeyVaultTest` passes its state tests, from `anEmptyFolderNeedsSetupNoFolderAndAGoneFolderSaySo` to `aDamagedOrForeignHeaderIsUnknownHeader`; `VaultStepsTest` passes `aPlainFolderSaysWhyAndOffersAnother`, `aMissingVaultFileKeepsBeingLookedForUntilItArrives` and `aLockedFolderUnlocksWithItsPassphraseOrRecoveryKey`; `VaultSessionTest` passes `tryAgainAfterAnUnreadableStartLoadsTheFolderBeforeAnythingIsSaved`.
 
 **Since:** 2026-12-11 · builder · own words
 
@@ -3046,7 +3046,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** The owner chose it from the scored options: a screenshot of the recovery key lands in the gallery, and usually in a photo backup.
 
-**Evidence:** `SecureWhile()` (`VaultSheets.kt:441-447`), and its call `SecureWhile(vaultShowing)` (`HomeScreen.kt:263`).
+**Evidence:** `SecureWhile()` (`VaultSheets.kt:539-545`), and its call `SecureWhile(vaultShowing)` (`HomeScreen.kt:263`).
 
 **Acceptance:** none automated, since no test reads the window's flags: on a phone, a screenshot during setup is refused. Checked on the 9 Pro on 2026-12-12: the window was SECURE on every vault sheet and `screencap` failed there, while on home with the sheets closed the flag was gone and `screencap` worked. The same on the 6T (Android 11), where a capture during setup came back empty rather than failing.
 
@@ -3070,9 +3070,15 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Rule:** What should happen when two phones set up a vault in the same empty folder before either sees the other's header?
 
-**Default:** none built. Today each phone writes its own header and its own records. Syncthing keeps one header and turns the other into a conflict copy, which the app hides. The other phone's records do not open with the surviving key, and the conflict scan deletes a conflict copy it cannot read (`fsDelete()`, `Conflicts.kt:126`), so records can be lost for good, without a message. Options: stop writing and ask the owner which vault to keep when a second vault id shows up; or, once both passphrases are entered, re-encrypt the other vault's records under the surviving key.
+**Default:** prevention built, recovery not. Setup now asks first whether another device already uses the folder, and on "Yes" waits for its vault instead of making one (D-R38); this stops the case below when the owner answers right. Two setups at the same moment, or a wrong "No", still lead to it. Each phone then writes its own header and its own records. Syncthing keeps the newer header and turns the other into a conflict copy, which the app hides. Record files have random ids, so both phones' records sit side by side; the lists (`friend_index.json`, `tag_index.json`) and `settings.json` clash like the header. Options: stop writing and ask the owner which vault to keep when a second vault id shows up; or, once both passphrases are entered, re-encrypt the other vault's records under the surviving key; or ask at setup whether the folder is already in use on another phone, and wait for the header if it is.
 
-**Why:** The loss is silent and permanent.
+**Staged on the 6T (2026-12-13), the worst real case:** a phone with data, and a new phone set up on the same folder before the sync reached it, so the new, nearly empty vault's header is the newer one. The folder was arranged as Syncthing leaves it, then restored byte for byte.
+1. The phone with the data asks to "Unlock this folder", with no word about another phone. Its own passphrase is refused ("That passphrase doesn't open this folder."); with the same passphrase on both phones it would be accepted.
+2. The surviving vault's passphrase unlocks it, and the phone replaces its only stored key with that vault's (`keep()`, `KeyVault.kt:143`). The old key is gone from the phone.
+3. In that session the read of the old friend list fails (`adoptPickedFolder()`, `Records.kt:233`), the store turns read-only (`VaultSession.kt:103`), and the banner says "Couldn't read your sync folder — nothing is saved until the app restarts". The person list is empty. Nothing in the folder changed.
+4. After a restart, as the banner suggests, the app opens with the new key, shows an empty list with no message, and accepts new data. It rewrote `friend_index.json` under the new key from the directory listing (`CachedStore.kt:228`), and the conflict scan deleted the old tag list's conflict copy (`Conflicts.kt:170`). The old person and tag records stay on disk, unreadable; the old header's conflict copy stays too, so the old records could be opened by hand with the old passphrase or recovery key, but the app has no way to.
+
+**Why:** The owner's data vanishes from view with no message. It is not deleted, but the only key that opens it now lives in a hidden conflict file that a sync app's cleanup or the owner may remove.
 
 **Since:** 2026-12-12 · builder · own words
 
@@ -3136,7 +3142,7 @@ Substrings are not checked: NIST compares the whole secret.
 - R35 · Passphrase rules: 15 characters as a person counts them, guessable ones refused whole, the repeat must match, and composed and decomposed accents give the same key.
 - R36 · Key derivation cost: `CryptoTest` passes `kdfDefaultsAreRfc9106SecondRecommendation`.
 - R37 · Recovery key: setup finishes only with the whole key entered back, in any case or spacing; showing it again shows the same key.
-- R38 · Setup writes nothing until the key is checked: a dropped or closed setup leaves the folder new; a sheet closed during "Check and finish" still leaves the vault open and loaded.
+- R38 · Setup writes nothing until the key is checked: an empty folder first asks whether another device uses it, and "Yes" waits for that device's vault, then unlocks it; a dropped or closed setup leaves the folder new; a sheet closed during "Check and finish" still leaves the vault open and loaded.
 - R39 · Daily unlock without a fingerprint: a second phone needs the passphrase once and then opens by itself; a lost or damaged key file means asking again, not a crash.
 - R40 · Folder states: each state in the table is found as its row says, and "Try again" after an unreadable start loads the folder before anything is saved.
 - R41 · Nothing changes while the vault is closed: nothing is written before setup; a locked vault leaves reminders and the cache alone; a failed load after unlock leaves the store read-only.
