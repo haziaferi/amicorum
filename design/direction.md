@@ -7,6 +7,9 @@ Read first by every design skill. Holds the owner's rulings, the purpose profile
 - 2026-12-11: the fingerprint is optional and never needed for normal function.
 - 2026-12-11: notifications show names only when the phone is unlocked; widgets show nothing while
   the optional app lock is on and the app is locked; a recovery key is offered at setup.
+- 2026-12-13: on a phone whose own lock-screen setting shows sensitive content, Android shows the
+  names anyway and an app cannot override it. Kept as is, with a "Names on lock screen" row in
+  Settings that says how the phone stands and opens its setting (SPEC R46).
 
 ## Purpose profile (written by Claude from the brief, 2026-12-11; not yet confirmed by the owner)
 
