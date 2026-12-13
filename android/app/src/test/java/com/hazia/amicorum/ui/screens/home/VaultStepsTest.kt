@@ -418,6 +418,34 @@ class VaultStepsTest {
         assertFalse(vault.oldVaultWaiting.value)
     }
 
+    @Test fun anotherVaultsFilesComeInWithItsRecoveryKeyToo() {
+        val vault = session()
+        setUpHere(vault, "green ladder salt wind")
+        val elsewhere = FakeFolder()
+        val made = KeyVault(elsewhere, DeviceKeyFile(tmp.newFolder().resolve("elsewhere.json"), FakeDeviceWrap())) { testKdf() }
+            .setup("blue kettle moss river".toCharArray())
+        disk.disk[conflictHeader] = elsewhere.disk.getValue(Vault.HEADER_PATH)
+        seal(made.state.key, "friends/ana.json", """{"id":"ana","name":"Ana"}""")
+        assertTrue(runBlocking { vault.checkOldVaults() })
+
+        compose.setThemed { OldVaultSheet(vault, onClosed = {}) }
+        compose.settle()
+        compose.onNodeWithTag("old-vault-switch").performClick()
+        compose.settle()
+        compose.onNodeWithTag("old-vault-key").performTextInput("AAAA-BBBB-CCCC-DDDD")
+        compose.onNodeWithTag("old-vault-bring-in").performClick()
+        compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText("That recovery key doesn’t open the other vault.")).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(records.listFriends().isEmpty())
+
+        compose.onNodeWithTag("old-vault-key").performTextClearance()
+        compose.onNodeWithTag("old-vault-key").performTextInput(made.recoveryKey!!)
+        compose.onNodeWithTag("old-vault-bring-in").performClick()
+        compose.waitUntil(5000) { records.getFriend("ana") != null }
+        compose.settle()
+        assertEquals("1 person brought in", Toaster.current.value?.text)
+        assertFalse(vault.oldVaultWaiting.value)
+    }
+
     @Test fun anotherVaultsBannerGoesWhenTheFolderNoLongerOpens() {
         val vault = session()
         setUpHere(vault, "green ladder salt wind")

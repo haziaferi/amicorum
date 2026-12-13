@@ -121,7 +121,7 @@ class VaultSession(
      * Files still waiting after a key that opened their vault brought nothing in: they open with
      * neither key (damaged, or a vault with no header here). Not asked about again in this run.
      */
-    private val settled = HashSet<String>()
+    private val settled: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** Looks for another vault's files; records the store already loaded are not read again. */
     suspend fun checkOldVaults(): Boolean {
@@ -134,7 +134,8 @@ class VaultSession(
             logError("could not look for another vault's files", e)
             false
         }
-        _oldVaultWaiting.value = waiting
+        // A look that started before the vault was locked or another folder opened says nothing now.
+        if (_state.value === s) _oldVaultWaiting.value = waiting
         return waiting
     }
 
@@ -148,23 +149,42 @@ class VaultSession(
         val listed = records.store.onFolderThread { vault.oldVaults(s.header) }
         val old = withContext(io) { vault.openOld(listed, secret, isRecoveryKey) }
         if (old.isEmpty()) throw WrongSecretException()
-        records.store.flushWrites()
-        val (brought, before, after) = records.store.onFolderThread {
-            val before = waitingNow(s).toSet()
-            Triple(vault.bringIn(s, old), before, waitingNow(s).toSet())
+        var ids: Map<String, List<String>> = emptyMap()
+        val brought = try {
+            // The ids go into the cached lists, and out to the folder, before any record moves: a
+            // save made meanwhile, or after a failure part way, writes the cached lists, and a
+            // moved record they did not name would be lost from view with nothing left waiting.
+            ids = records.store.onFolderThread { vault.idsToBringIn(s, old) }
+            listInCache(ids)
+            records.store.flushWrites()
+            records.store.onFolderThread { vault.bringIn(s, old) }
+        } catch (e: Exception) {
+            old.forEach { it.key.destroy() }
+            if (ids.isNotEmpty()) reload(ids) // shows what did move; the rest still waits
+            checkOldVaults()
+            throw e
         }
-        // A save made meanwhile queued the cached list, which lacks these ids, behind bringIn's
-        // write of the list; this puts them back in the cache, and its own write comes after.
-        for ((dir, ids) in brought) INDEX_KEYS[dir]?.let { k -> records.store.write(k, JsonArray((records.store.ids(k) + ids).distinct().map(::JsonPrimitive))) }
-        if (after == before) {
-            // The key opened a vault whose files are all in already: what waits opens with neither.
-            settled += after
+        listInCache(brought.ids)
+        if (brought.files == 0) {
+            // The key opened a vault whose files are all in already. When it opened every vault
+            // here, what still waits opens with none of their keys: damaged, or a vault with no header.
+            if (old.sumOf { it.vaults.map { v -> v.header.vaultId }.distinct().size } >= listed.map { it.header.vaultId }.distinct().size) {
+                settled += records.store.onFolderThread { waitingNow(s) }
+            }
             checkOldVaults()
             throw NothingLeftException()
         }
-        reload(brought)
+        reload(brought.ids)
         checkOldVaults()
-        brought["friends"]?.size ?: 0
+        brought.ids["friends"]?.size ?: 0
+    }
+
+    /** Adds [ids] to the store's cached lists; the store writes them out in its queue. */
+    private fun listInCache(ids: Map<String, List<String>>) {
+        for ((dir, list) in ids) INDEX_KEYS[dir]?.let { k ->
+            val now = records.store.ids(k)
+            if (!now.containsAll(list)) records.store.write(k, JsonArray((now + list).distinct().map(::JsonPrimitive)))
+        }
     }
 
     /** The key given opened its vault, but nothing of that vault was left to bring in. */
@@ -218,7 +238,7 @@ class VaultSession(
         // Before the load, so it sees them. A failure part way leaves the rest waiting, and this
         // phone's stored key as it was, so the next start asks again and carries on.
         var failed = false
-        val brought = if (old.isEmpty()) emptyMap() else try { records.store.onFolderThread { vault.bringIn(s, old) } } catch (e: Exception) {
+        val brought = if (old.isEmpty()) emptyMap() else try { records.store.onFolderThread { vault.bringIn(s, old).ids } } catch (e: Exception) {
             logError("could not bring in another vault's files", e)
             failed = true
             emptyMap()

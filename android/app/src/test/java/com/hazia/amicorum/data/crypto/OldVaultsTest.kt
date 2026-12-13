@@ -50,7 +50,8 @@ class OldVaultsTest {
 
         val brought = olds.bringIn(first.key, second.key)
 
-        assertEquals(mapOf("friends" to listOf("ana"), "tags" to listOf("famold")), brought)
+        assertEquals(mapOf("friends" to listOf("ana"), "tags" to listOf("famold")), brought.ids)
+        assertEquals(4, brought.files)
         for (p in listOf("friends/ana.json", "tags/famold.json", "avatars/ana.b64", "settings.json")) assertNotNull(p, opens(p, second.key))
         assertEquals("""["ana"]""", opens("friend_index.json", second.key))
         assertEquals("""["famnew","famold"]""", opens("tag_index.json", second.key))
@@ -151,6 +152,38 @@ class OldVaultsTest {
         }
         OldVaults(counting).bringIn(first.key, second.key)
         assertTrue("largest read: $largest", largest <= CachedStore.READ_BATCH)
+        assertTrue(OldVaults(disk).waiting(second.key).isEmpty())
+    }
+
+    @Test fun theStoredKeyIsKeptAndUsedWhenItsVaultsHeaderIsGone() {
+        val keys = phoneKeys()
+        afterTheSync()
+        disk.disk.remove(conflictHeader) // the sync app's clean-up, or the owner
+        val vault = KeyVault(disk, keys) { testKdf() }
+        val opened = vault.openWithPassphrase(second.header, "green ladder salt wind".toCharArray())
+        assertEquals(1, opened.oldKeys.size)
+        assertNotNull(keys.load(first.header.vaultId))
+        assertEquals(mapOf("friends" to listOf("ana"), "tags" to listOf("famold")), vault.bringIn(opened.state, opened.oldKeys).ids)
+        assertNotNull(opens("friends/ana.json", second.key))
+        assertNotNull(keys.load(second.header.vaultId))
+    }
+
+    @Test fun aStoredKeyThatOpensNothingHereIsReplacedAfterTheUnlock() {
+        val keys = phoneKeys()
+        disk.disk[Vault.HEADER_PATH] = Vault.encode(second.header)
+        put("tags/famnew.json", second.key, """{"id":"famnew","name":"Family"}""")
+        val vault = KeyVault(disk, keys) { testKdf() }
+        val opened = vault.openWithRecoveryKey(second.header, second.recoveryKey!!)
+        assertEquals(0, vault.bringIn(opened.state, opened.oldKeys).files)
+        assertNotNull(keys.load(second.header.vaultId))
+    }
+
+    @Test fun aCopyUnderAnotherNameIsNotWaitingForAKey() {
+        afterTheSync()
+        OldVaults(disk).bringIn(first.key, second.key)
+        // A file manager's copy keeps the original's path binding, so no key opens it at its new name.
+        disk.disk["friends/ana - Copy.json"] = disk.disk.getValue("friends/ana.json")
+        disk.disk["notes.json"] = FileCipher.seal(first.key, "notes.json", "{}")
         assertTrue(OldVaults(disk).waiting(second.key).isEmpty())
     }
 

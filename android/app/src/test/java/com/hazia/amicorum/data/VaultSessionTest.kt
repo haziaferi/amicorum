@@ -9,11 +9,16 @@ import com.hazia.amicorum.data.crypto.VaultFolder
 import com.hazia.amicorum.data.crypto.VaultState
 import com.hazia.amicorum.data.crypto.testKdf
 import com.hazia.amicorum.domain.Friend
+import com.hazia.amicorum.domain.Keys
+import com.hazia.amicorum.domain.Tag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -122,6 +127,53 @@ class VaultSessionTest {
         val again = Install(phone.phone)
         again.coldStart()
         assertEquals(setOf("Ana", "Cara"), again.records.listFriends().map { it.name }.toSet())
+    }
+
+    /** Fails every write of [path] while [failing]. */
+    private class FailingWritesOf(private val inner: FolderFs, private val path: String) : FolderFs by inner {
+        var failing = false
+        override fun writeFile(path: String, data: String) {
+            if (failing && path == this.path) throw FolderException(FolderError.WRITE_FAILED)
+            inner.writeFile(path, data)
+        }
+    }
+
+    @Test fun aBringInFromTheBannerThatStopsPartWayKeepsWhatMovedListed() = runBlocking {
+        val raw = FailingWritesOf(disk, "friends/bo.json")
+        val phone = Install(raw = raw)
+        phone.coldStart()
+        phone.setUp()
+        val other = Vault.create("other phone".toCharArray(), withRecoveryKey = false, kdf = testKdf())
+        disk.disk["amicorum-vault.sync-conflict-20261213-120000-Q7NWPH2.json"] = Vault.encode(other.header)
+        for (id in listOf("ana", "bo")) disk.disk["friends/$id.json"] = FileCipher.seal(other.key, "friends/$id.json", """{"id":"$id","name":"${id.replaceFirstChar(Char::uppercase)}"}""")
+        assertTrue(phone.vault.checkOldVaults())
+        raw.failing = true
+        assertThrows(FolderException::class.java) { runBlocking { phone.vault.bringInOldVault("other phone", isRecoveryKey = false) } }
+        raw.failing = false
+        // Ana moved before the failure and shows; the owner's next save writes the cached list.
+        assertEquals(setOf("Ana"), phone.records.listFriends().map { it.name }.toSet())
+        phone.records.saveFriend(Friend(id = "cara", name = "Cara"))
+        phone.store.flushWrites()
+
+        val again = Install(phone.phone)
+        again.coldStart()
+        assertEquals(setOf("Ana", "Cara"), again.records.listFriends().map { it.name }.toSet())
+        assertTrue("Bo still waits", again.vault.checkOldVaults())
+        assertEquals(1, again.vault.bringInOldVault("other phone", isRecoveryKey = false))
+        assertEquals(setOf("Ana", "Bo", "Cara"), again.records.listFriends().map { it.name }.toSet())
+    }
+
+    @Test fun startersMadeTwiceStayWhileAListedPersonDoesNotOpen() = runBlocking {
+        val phone = Install()
+        phone.coldStart()
+        phone.setUp()
+        phone.records.saveTag(Tag(id = "famnew", name = "Family"))
+        phone.records.saveTag(Tag(id = "famold", name = "Family"))
+        // Zed is listed and his file does not open yet: he may be the one using either tag.
+        phone.store.write(Keys.FRIEND_INDEX, JsonArray(listOf(JsonPrimitive("zed"))))
+        val family = phone.records.listTags().count { it.name == "Family" } // setup's own starter too
+        assertEquals(0, phone.records.dropDuplicateTags(setOf("famold")))
+        assertEquals(family, phone.records.listTags().count { it.name == "Family" })
     }
 
     @Test fun beforeSetupNothingIsWrittenAndAfterItEverythingIsEncrypted() = runBlocking {

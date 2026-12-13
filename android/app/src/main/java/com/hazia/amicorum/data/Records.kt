@@ -185,7 +185,10 @@ class Records(
      */
     fun dropDuplicateTags(brought: Set<String>): Int {
         if (brought.isEmpty()) return 0
-        val used = listFriends().flatMapTo(HashSet()) { it.tags }
+        val friends = listFriends()
+        // A listed person whose file does not open yet may use any of them: drop none.
+        if (friends.size < store.ids(Keys.FRIEND_INDEX).distinct().size) return 0
+        val used = friends.flatMapTo(HashSet()) { it.tags }
         var dropped = 0
         for (same in listTags().groupBy { it.name.trim().lowercase() }.values) {
             if (same.size < 2 || same.none { it.id in brought }) continue

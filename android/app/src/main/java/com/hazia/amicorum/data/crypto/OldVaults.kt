@@ -20,6 +20,9 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 data class OldVault(val path: String, val header: VaultHeader)
 
+/** What a bring-in did: the record ids it listed, per directory, and how many files it re-encrypted. */
+data class Brought(val ids: Map<String, List<String>>, val files: Int)
+
 /**
  * Finds other vaults' headers and files in the raw folder, and re-encrypts those files under the
  * folder's own key. Works below the encrypting layer, on ciphertext, and never deletes a file of
@@ -43,14 +46,26 @@ internal class OldVaults(private val raw: FolderFs) {
      */
     fun waiting(current: DataKey, skip: (String) -> Boolean = { false }): List<String> {
         val out = ArrayList<String>()
-        eachFile(DIRS, skip) { path, stored -> if (FileCipher.isSealed(stored) && FileCipher.open(current, path, stored) == null) out += path }
+        eachFile(DIRS, { !isAppFile(it) || skip(it) }) { path, stored -> if (FileCipher.isSealed(stored) && FileCipher.open(current, path, stored) == null) out += path }
         return out
+    }
+
+    /** The records that [old] opens and [current] does not, per directory: what [bringIn] would list. Reads only. */
+    fun ids(old: DataKey, current: DataKey): Map<String, List<String>> {
+        val ids = LinkedHashMap<String, MutableList<String>>()
+        eachFile(INDEXES.keys.toList(), { false }) { path, stored ->
+            val id = path.substringAfter('/').removeSuffix(".json")
+            if (path.endsWith(".json") && isValidId(id) && FileCipher.isSealed(stored) &&
+                FileCipher.open(current, path, stored) == null && FileCipher.open(old, path, stored) != null
+            ) ids.getOrPut(path.substringBefore('/')) { ArrayList() } += id
+        }
+        return ids
     }
 
     /**
      * Re-encrypts under [current] every file that opens with [old] and not with [current], in
      * place: the path binding is the canonical path, so a conflict copy stays a conflict copy for
-     * the scan to settle. Returns the record ids brought in, per directory.
+     * the scan to settle.
      *
      * Safe to stop at any point and run again, since a file already re-encrypted no longer opens
      * with [old]. The root's lists and settings go first; then the records' ids are added to the
@@ -58,25 +73,21 @@ internal class OldVaults(private val raw: FolderFs) {
      * of the load and still waits, where a re-encrypted one missing from its list would be lost
      * from view with nothing left waiting.
      */
-    fun bringIn(old: DataKey, current: DataKey): Map<String, List<String>> {
+    fun bringIn(old: DataKey, current: DataKey): Brought {
+        var files = 0
         fun reseal(path: String, stored: String) {
             if (!FileCipher.isSealed(stored) || FileCipher.open(current, path, stored) != null) return
             val text = FileCipher.open(old, path, stored) ?: return
             raw.writeFile(path, FileCipher.seal(current, path, text))
+            files++
         }
         eachFile(listOf(""), { false }, ::reseal)
 
-        val brought = LinkedHashMap<String, MutableList<String>>()
-        eachFile(INDEXES.keys.toList(), { false }) { path, stored ->
-            val id = path.substringAfter('/').removeSuffix(".json")
-            if (path.endsWith(".json") && isValidId(id) && FileCipher.isSealed(stored) &&
-                FileCipher.open(current, path, stored) == null && FileCipher.open(old, path, stored) != null
-            ) brought.getOrPut(path.substringBefore('/')) { ArrayList() } += id
-        }
+        val brought = ids(old, current)
         for ((dir, ids) in brought) addToIndex(INDEXES.getValue(dir), ids, current)
 
         eachFile(DIRS.filter { it.isNotEmpty() }, { false }, ::reseal)
-        return brought
+        return Brought(brought, files)
     }
 
     /**
@@ -129,6 +140,22 @@ internal class OldVaults(private val raw: FolderFs) {
         private val INDEXES = mapOf("friends" to "friend_index.json", "tags" to "tag_index.json", "groups" to "group_index.json")
 
         fun mergedName(vaultId: String) = MERGED_PREFIX + vaultId.filter { it.isLetterOrDigit() }.take(16) + ".json"
+
+        private val ROOT_FILES = INDEXES.values + listOf("settings.json", "fm_group_index.json")
+
+        /**
+         * A file the app reads, or a sync-conflict copy of one: a list or settings at the root, or
+         * a record or avatar under a valid id. A copy made under another name (".. - Copy.json")
+         * opens with no key, its path binding being the original's, so it is not waiting for one.
+         */
+        fun isAppFile(path: String): Boolean {
+            val canonical = FileCipher.canonicalPath(path)
+            val dir = canonical.substringBefore('/', "")
+            if (dir.isEmpty()) return canonical in ROOT_FILES
+            val name = canonical.substringAfter('/')
+            val ext = if (dir == "avatars") ".b64" else ".json"
+            return name.endsWith(ext) && isValidId(name.removeSuffix(ext))
+        }
 
         fun isOldHeaderName(name: String) =
             (name != Vault.HEADER_PATH && FileCipher.canonicalPath(name) == Vault.HEADER_PATH) ||

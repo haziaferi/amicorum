@@ -100,6 +100,16 @@ class DeviceKeyFile(private val file: File, private val wrap: DeviceWrap) {
         }
     }
 
+    /** The id of the vault whose key is kept, whether or not the key still opens. */
+    fun vaultId(): String? {
+        if (!file.isFile) return null
+        return try {
+            json.decodeFromString(Stored.serializer(), file.readText()).vaultId
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
     /** The key for [vaultId], or null when none is kept for that vault or it no longer opens. */
     fun load(vaultId: String): DataKey? {
         if (!file.isFile) return null
