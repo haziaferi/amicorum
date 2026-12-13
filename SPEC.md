@@ -318,10 +318,11 @@ The files are overwritten in place, not added beside the old ones, and the app s
 | `amicorum_onboarding` preferences | which first-run steps were seen, so one dismissed before a folder is picked is not asked again |
 | `amicorum_widget_data` preferences | the widget summary and theme, built from the folder; the summary is written empty with no folder, and while this phone cannot open the folder's data, then with why (R45) |
 | `reminders` preferences | the reminder plan and the reminders already shown; with no folder, the next reschedule while notifications are on clears the plan |
+| `amicorum_app_lock` preferences | whether the app lock is on for this phone (R46); per phone, since one may have no screen lock |
 | `cacheDir/shared/` | the last file handed to the share sheet, cleared at the next share |
 | `noBackupFilesDir/amicorum-device-key.json` | this phone's copy of the vault's data key, sealed by a key in the Android Keystore that cannot leave the phone, and the id of the vault it opens; excluded from device backups |
 
-**Evidence:** `CachedStore.write()` (`CachedStore.kt:67-71`); `RECORD_DIRS` and `INDEX_FILES`, `StoragePaths.kt:21-32`; `avatarPath()` (`StoragePaths.kt:49`); the system folder picker, `pickContract()` (`SafFolder.kt:42`); the grant at `SafFolder.kt:83`; the backup name at `Backup.kt:71`; the lost copy at `Conflicts.kt:156`; the swap through `.tmp` and `.bak` at `SafFolder.kt:185-187`; the older group files at `CachedStore.kt:287`; the device state: the preference names, `DevicePrefs` (`DevicePrefs.kt:8-14`), opened at `SafFolder.kt:30-31`, `InstallTag.kt:14-15`, `PrefsOnboardingMemory` (`Onboarding.kt:123`), `widgetPrefs()` (`WidgetData.kt:149`), `ReminderScheduler.kt:162-169`, `prepareShareFile()` (`ShareIntents.kt:41-44`); the empty summary and plan, `WidgetPusher.kt:41` and `ReminderScheduler.kt:57`. `DeviceStateTest` holds the code to this table. Sections 2 and 3 hold the storage layer and conflict handling until they are migrated.
+**Evidence:** `CachedStore.write()` (`CachedStore.kt:67-71`); `RECORD_DIRS` and `INDEX_FILES`, `StoragePaths.kt:21-32`; `avatarPath()` (`StoragePaths.kt:49`); the system folder picker, `pickContract()` (`SafFolder.kt:42`); the grant at `SafFolder.kt:83`; the backup name at `Backup.kt:71`; the lost copy at `Conflicts.kt:156`; the swap through `.tmp` and `.bak` at `SafFolder.kt:185-187`; the older group files at `CachedStore.kt:287`; the device state: the preference names, `DevicePrefs` (`DevicePrefs.kt:8-15`), opened at `SafFolder.kt:30-31`, `InstallTag.kt:14-15`, `PrefsOnboardingMemory` (`Onboarding.kt:123`), `widgetPrefs()` (`WidgetData.kt:149`), `ReminderScheduler.kt:162-169`, `prepareShareFile()` (`ShareIntents.kt:41-44`); the empty summary and plan, `WidgetPusher.kt:41` and `ReminderScheduler.kt:57`. `DeviceStateTest` holds the code to this table. Sections 2 and 3 hold the storage layer and conflict handling until they are migrated.
 
 **Acceptance:** With a folder picked, saving a friend writes `friends/<id>.json` in it; with none picked, no record is written anywhere, including the app's private storage; `DeviceStateTest` passes, so every preferences file the code opens and every other local storage it uses is a row of the device table.
 
@@ -406,7 +407,7 @@ The JDK the Gradle daemon runs on is pinned to 21 by `gradle/gradle-daemon-jvm.p
 | 1 | sync folder |
 | 2 | notifications |
 
-**Evidence:** `HomeScreen.kt:239-247`; `OnboardingStep`, `Onboarding.kt:27-40`; `onboardingQueue()` (`Onboarding.kt:43-54`); `SettingsScreen.kt:208`; the first-run ask, `HomeScreen.kt:232-237`, tested by `aFirstRunAskLeftWithBackOpensNoSettings` and, for the banner that does open the settings, `theBannerAskOpensSettingsWhenNoDialogShows` (both in `HomeScreenTest`). Exact alarms left the queue 2026-10-14 (appendix A.3). Section 4 holds the rest of the permission handling until it is migrated.
+**Evidence:** `HomeScreen.kt:239-247`; `OnboardingStep`, `Onboarding.kt:27-40`; `onboardingQueue()` (`Onboarding.kt:43-54`); `SettingsScreen.kt:221`; the first-run ask, `HomeScreen.kt:232-237`, tested by `aFirstRunAskLeftWithBackOpensNoSettings` and, for the banner that does open the settings, `theBannerAskOpensSettingsWhenNoDialogShows` (both in `HomeScreenTest`). Exact alarms left the queue 2026-10-14 (appendix A.3). Section 4 holds the rest of the permission handling until it is migrated.
 
 **Acceptance:** On a fresh install with both permissions missing, home shows the folder step and then the notifications step, once each; a step that was dismissed does not come back after a restart; no first-run step asks for exact alarms; closing the notification dialog with Back opens no settings screen.
 
@@ -587,7 +588,7 @@ to the folder, failing with the codes in `FolderError` (`FolderFs.kt:11`). Every
 `CachedStore` wraps each in `withContext(io)` (`CachedStore.kt:129-142`).
 
 - **The SAF folder (the app).** `AppContainer` builds one `SafFolder` per process and hands it to
-  the store (`AppContainer.kt:35-36`). Files go into the Storage Access Framework tree the user
+  the store (`AppContainer.kt:51-54`). Files go into the Storage Access Framework tree the user
   picked, replaced atomically through a `.tmp` and a `.bak` sibling (`replaceAtomically()`,
   `SafFolder.kt:189`); section 6 covers the grant and the provider details. Until a folder is
   chosen — the first onboarding step — every folder call fails with `NO_FOLDER_SELECTED`: the
@@ -606,8 +607,8 @@ to the folder, failing with the codes in `FolderError` (`FolderFs.kt:11`). Every
 ### Loading, and what counts as absent
 
 `load()` (`CachedStore.kt:233`) runs once per process in `start()` (`SyncSession.kt:59`), which
-`AppContainer.started` launches (`AppContainer.kt:53-60`) and the first render awaits, behind the
-splash on API 31+ (`MainActivity.kt:53-55`). It runs again on pull-to-refresh, after
+`AppContainer.started` launches (`AppContainer.kt:105-116`) and the first render awaits, behind the
+splash on API 31+ (`MainActivity.kt:57-59`). It runs again on pull-to-refresh, after
 `flushWrites()` (`refreshFromDisk()`, `SyncSession.kt:91-96`), and when a picked folder already
 holds data. It reads the three index files and settings, then reads every record by exact name
 from its index in one batch: `fsReadMany()` (`CachedStore.kt:138`) sends up to `READ_BATCH = 100`
@@ -636,7 +637,7 @@ else that writes or rebuilds from the cache stands down with it:
 
 - seeding (`Records.kt:230`), and `start()` returns before the widget push and the reminder pass
   (`SyncSession.kt:66`);
-- the conflict scan: it is not launched (`AppContainer.kt:57`), finds nothing if called
+- the conflict scan: it is not launched (`AppContainer.kt:113`), finds nothing if called
   (`check()`, `Conflicts.kt:100-101`), and a resolution writes nothing (`Conflicts.kt:218`);
 - pull-to-refresh, which returns `Skipped` without reading (`SyncSession.kt:74`);
 - the widget push and the reminder scheduler, gated both in `Records` (`Records.kt:52-53`) and on
@@ -649,7 +650,7 @@ else that writes or rebuilds from the cache stands down with it:
 - backup export and import (below), and onboarding (`HomeScreen.kt:240-241`).
 
 The user sees "Couldn’t read your sync folder — changes won’t be saved until the app restarts"
-once per process (`ReadOnlyNotice`, `MainActivity.kt:134-137`, shown at `MainActivity.kt:67-69`),
+once per process (`ReadOnlyNotice`, `MainActivity.kt:162-165`, shown at `MainActivity.kt:71-73`),
 not once per fresh activity: Android usually brings the app back by restoring the task after its
 process died, and that is a new load. Home shows "Couldn’t read your sync folder — nothing is
 saved until the app restarts. Tap to choose it again." in place of the choose-a-folder banner
@@ -820,7 +821,7 @@ third party. That shapes section 2: one file per record rather than one blob, av
 sibling files so a base64 string never sits in a document two devices might both edit, and no
 directory listing deciding what exists on the normal read path. The Settings screen tells the user
 as much under the folder row: "Point Syncthing-fork at this same folder to sync across devices"
-(`SettingsScreen.kt:250`).
+(`SettingsScreen.kt:275`).
 
 ### The SAF grant
 
@@ -829,7 +830,7 @@ user picked, with named-file read, write, delete and list scoped to it, behind t
 interface (`FolderFs.kt:43`). The picker is `pickContract()` (`SafFolder.kt:42`), which is
 `ActivityResultContracts.OpenDocumentTree()` — the system's `ACTION_OPEN_DOCUMENT_TREE`. Home and
 Settings each register it with `rememberLauncherForActivityResult` and launch it with `null`
-(`HomeScreen.kt:221`, `SettingsScreen.kt:165`); the Activity Result API re-registers the launcher
+(`HomeScreen.kt:221`, `SettingsScreen.kt:175`); the Activity Result API re-registers the launcher
 when the activity is recreated, so a pick survives a rotation or a process trip while the picker is
 open. The returned URI goes to `takeGrant()` (`SafFolder.kt:95`), which takes a persistable read and
 write grant with `takePersistableUriPermission` and stores the tree URI as `tree_uri` in the
@@ -861,7 +862,7 @@ Four things about that grant matter for maintenance:
   and the store absorbs that: queued writes and deletes are logged (`persistKey()`,
   `CachedStore.kt:152-171`), `readFileJson()` (`CachedStore.kt:185`) reads as null, the conflict
   scan's `scanDir()` (`Conflicts.kt:88`) returns an empty list, and the Settings row reads "Not set
-  — tap to choose" the next time it is shown (`SettingsScreen.kt:226-227`). The app keeps working
+  — tap to choose" the next time it is shown (`SettingsScreen.kt:239-240`). The app keeps working
   from the in-memory cache for the session while nothing reaches disk. A grant that is still held
   but whose folder is gone (moved, deleted, storage unmounted) or no longer writable is not "no
   folder": `currentRoot()` throws `FOLDER_UNAVAILABLE` (`SafFolder.kt:77-78`), because read as
@@ -973,7 +974,7 @@ re-pushes the widgets and the reminders, a group only the reminders, a tag neith
 
 `SyncSession.pendingConflicts` (`SyncSession.kt:52`) drives three surfaces: the home banner ("N
 sync conflicts found — tap to resolve", `HomeScreen.kt:310-312`), the Settings row
-(`SettingsScreen.kt:255-260`) and the resolution sheet, `SyncConflictsSheet()`
+(`SettingsScreen.kt:280-285`) and the resolution sheet, `SyncConflictsSheet()`
 (`ConflictsSheet.kt:71`). Each card offers "Keep this version" and "Keep the synced-in version",
 each labelled by `conflictSummary()` (`ConflictsSheet.kt:57`) with how long ago it was edited and
 what it holds (check-ins logged, members), so the two sides differ by content, not only by time.
@@ -1003,11 +1004,11 @@ the user's last choice or by a rescan (`ConflictsSheet.kt:127-131`).
 outcome (`lastScan`, which home turns into the auto-resolved toast once per scan,
 `HomeScreen.kt:212-217`) and applies the touched kinds. It runs at cold start, in the background
 after the load so the first frame does not wait for its directory listings, and not at all when the
-load left the session read-only (`started`, `AppContainer.kt:65-76`); from `refreshFromDisk()`
+load left the session read-only (`started`, `AppContainer.kt:105-116`); from `refreshFromDisk()`
 (`SyncSession.kt:73`); and after a stale resolution. It deliberately does **not** run on resume: a
 folder scan plus re-reading every record is real I/O, paid for a scenario — another device having
 synced changes in while this one was backgrounded — that is often not even true.
-`MainActivity.onResume()` (`MainActivity.kt:114-123`) does only the cheap work (reminders and
+`MainActivity.onResume()` (`MainActivity.kt:144-153`) does only the cheap work (reminders and
 widgets), and home's own resume handler only re-reads the clock (`HomeScreen.kt:174-177`). The
 expensive path sits behind a deliberate gesture: pull-to-refresh on the home list
 (`HomeScreen.kt:283-298`) runs `refreshFromDisk()`, which waits for in-flight writes, reloads,
@@ -1314,7 +1315,7 @@ never disagree and no caller branches on API level. Because the app targets SDK 
 **denies this permission by default on fresh installs**, even though `AndroidManifest.xml:16`
 declares it — declaring makes it requestable, not granted — and the only route is the "Alarms &
 reminders" Settings screen. The "Exact reminders" row first says what that screen is for and what to
-switch ("Turn on exact reminders?", `EXACT_TITLE`, `SettingsScreen.kt:135-137`), then deep-links
+switch ("Turn on exact reminders?", `EXACT_TITLE`, `SettingsScreen.kt:141-143`), then deep-links
 there with `ACTION_REQUEST_SCHEDULE_EXACT_ALARM` and a `package:` URI, and swallows a failure to
 start it (`openExactAlarmSettings()`, `SettingsPlatform.kt:76-80`): some OEM builds omit that screen
 or hide it after a first denial, and the sheet has already named the toggle to look for. Cancel
@@ -1352,7 +1353,7 @@ sync folder, a contacts import, a backup import, or a conflict resolution or sca
 friend or group (`applyTouched()`, `Records.kt:56-59`); on the quiet-mode toggle; on a notification
 grant; on pull-to-refresh (`refreshFromDisk()`, `SyncSession.kt:91`); after a nudge's button or a
 widget tick; from the nightly heartbeat and `BootReceiver`; and on every resume
-(`MainActivity.onResume()`, `MainActivity.kt:114-122`). Every path goes through
+(`MainActivity.onResume()`, `MainActivity.kt:144-152`). Every path goes through
 `Records.rescheduleReminders()` (`Records.kt:53`), which stands down in a read-only session (I6).
 The resume case is load-bearing: the Notifications and Exact reminders rows open Settings screens
 and return long before the user has toggled anything, so a grant only lands when they come back.
@@ -1365,7 +1366,7 @@ picked folder (`adoptPickedFolder()`, `Records.kt:252`).
 
 If planning or arming throws, the failure is logged and emitted on `failures`
 (`ReminderScheduler.kt:42`), and the activity toasts "Reminders couldn't be scheduled — check
-notification permission in Settings" (`MainActivity.kt:75-77`); the failure is never silent. A
+notification permission in Settings" (`MainActivity.kt:79-81`); the failure is never silent. A
 failure while the app is in the background is not toasted, but the next resume runs the pass again.
 
 ---
@@ -1608,9 +1609,9 @@ The interfaces are `FolderFs` (`FolderFs.kt:43`) for the sync folder, `AddIntegr
 (`AddIntegrations.kt:16`) and `DetailIntegrations` (`DetailIntegrations.kt:13`) for the add and
 detail screens, and `SettingsPlatform` (`SettingsPlatform.kt:37`) for the reminder rows. The real
 implementations are built once per process or per activity: `MainActivity` constructs one
-`DeviceIntegrations` (`MainActivity.kt:82`) and provides it to both screens through composition
+`DeviceIntegrations` (`MainActivity.kt:86`) and provides it to both screens through composition
 locals, over an `ActivityResultsBridge` that has to be created as a field initialiser
-(`MainActivity.kt:45`), because `registerForActivityResult` may only be called while the activity
+(`MainActivity.kt:49`), because `registerForActivityResult` may only be called while the activity
 is being created.
 
 | What the app needs | Platform API | Where |
@@ -1745,7 +1746,7 @@ and the list is where the exemption can be undone (`SettingsPlatform.kt:82-88`).
 Section 4 covers the gate. Opening the exact-alarm screen returns at once, long before the user has
 toggled anything; the grant lands either through `SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`,
 which `BootReceiver` turns into a rebuild (`BootReceiver.kt:51`), or on the next resume, which
-reschedules (`onResume()`, `MainActivity.kt:114`). Some OEM builds lack that settings screen, so a
+reschedules (`onResume()`, `MainActivity.kt:144`). Some OEM builds lack that settings screen, so a
 failure to start it is swallowed (`SettingsPlatform.kt:74-80`).
 
 ### Sharing — `ShareIntents.kt`
@@ -1897,7 +1898,7 @@ must be, and guarded by `android:permission="android.permission.BIND_APPWIDGET"`
 AppWidgetService holds it, so no other app can make them repaint. The app itself never broadcasts
 to them; Glance updates run through its own session and widget taps through Glance's own receiver,
 so the guard costs nothing. The one activity is `singleTask` (`AndroidManifest.xml:87`) with only the launcher intent
-filter, so a widget tap while the app runs arrives at `onNewIntent()` (`MainActivity.kt:126`), and
+filter, so a widget tap while the app runs arrives at `onNewIntent()` (`MainActivity.kt:154`), and
 no deep-link filter exists for another app to aim at.
 
 Also in the manifest: `allowBackup="false"` (`AndroidManifest.xml:73`), so Auto Backup never copies
@@ -2082,7 +2083,7 @@ field inside it is the real, focusable target, `HomeScreen.kt:447`.) State goes 
 for the theme and mode buttons (`PickerButton()`, `ListSheets.kt:136-149`), on Material's
 `FilterChip` for chips (`ChoiceChip()`, `SheetCore.kt:298`), on `toggleable` with
 `Role.Switch` for the switch rows (smaller home and quiet mode, `SwitchRow()`,
-`SettingsScreen.kt:408-423`; pause, `DetailScreen.kt:449`; group members), and with
+`SettingsScreen.kt:433-448`; pause, `DetailScreen.kt:449`; group members), and with
 `Role.Checkbox` for the contacts-import checklist rows (`ContactsImportSheet.kt:101`). In every
 switch row the whole row is the toggle and the painted `Switch` takes no input of its own
 (`onCheckedChange = null`) and no name of its own, so there is one target per row and its text
@@ -2184,7 +2185,7 @@ full width once any one's longest word would not fit its share; Earlier… has 1
 than Material's 24, so at 130% it still sits beside Log today. A Settings row's value takes at
 most half the row and wraps there, so a long one ("May delay — tap to fix") cannot squeeze its
 label; once the label's longest word would not fit beside it, the value goes under the label
-(`LabelValue()`, `SettingsScreen.kt:367`). The walk of 2026-11-01 found "Earlier…" clipped at
+(`LabelValue()`, `SettingsScreen.kt:392`). The walk of 2026-11-01 found "Earlier…" clipped at
 130%, and "Plan somethin / g" and "Batt / ery" at 200%; on the emulator after this change all
 three hold at both sizes, and 100% looks as before. The layout critique of 2026-11-21, on a
 phone whose largest font scale is 1.78, found the date field clipping its text and "Yesterd /
@@ -2528,7 +2529,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 are the app's only version; there is no second copy to keep in step. The Settings screen's
 Version row reads it back at runtime from `PackageInfo`: `appVersion`
 (`SettingsPlatform.kt:114-116`) returns the installed package's `versionName`, or "?" if the
-package manager cannot answer, and the row shows it (`SettingsScreen.kt:264`). A release bumps
+package manager cannot answer, and the row shows it (`SettingsScreen.kt:289`). A release bumps
 both values in `app/build.gradle`; `versionCode` must never go down, since Android refuses to
 install a lower one over a higher one as an update.
 
@@ -2568,7 +2569,7 @@ seen rendering on the test phone**: Top 3's compact layout has been reached only
 Pixel launcher, and its 32 dp floor is a guess (`TopThreeWidget.kt:41-44`).
 
 **Android 12+ shows a splash screen whether the app wants one or not**, with no opt-out, so
-`values-v31/styles.xml` brands it and `MainActivity.kt:54-56` calls `installSplashScreen()` on
+`values-v31/styles.xml` brands it and `MainActivity.kt:58-60` calls `installSplashScreen()` on
 API 31+ only, keeping it up until the cold-start load is done. At minSdk 30 the launch theme is a
 plain alias of the app theme (`values/styles.xml:19`). The same build opens instantly on
 Android 11 and shows a brief splash on 13; that is the OS.
@@ -2581,7 +2582,7 @@ setting.
 
 **Android caps pending alarms per app**, so only the soonest 400 reminders are scheduled at any
 time (`MAX_SCHEDULED_NOTIFICATIONS`, `Config.kt:35`, section 4); the window rolls forward on every
-resume, which rebuilds the reminders (`MainActivity.kt:114-123`).
+resume, which rebuilds the reminders (`MainActivity.kt:144-153`).
 
 **Widget text uses Glance's platform default font**, assumed Roboto, not the app's own fonts. On
 a device whose default differs, the preview images look slightly off from the live widget.
@@ -2628,7 +2629,7 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 - **Changes synced in from another device do not appear on resume**, only on pull-to-refresh or
   restart (section 3).
 - **Widgets show a snapshot.** They never compute a date. A summary pushed on an earlier local
-  day is rebuilt when a widget session next starts (`refreshIfStale()`, `WidgetPusher.kt:68-75`:
+  day is rebuilt when a widget session next starts (`refreshIfStale()`, `WidgetPusher.kt:69-76`:
   a placement, a launcher reload or the three-hourly `updatePeriodMillis`), so if the app is never
   opened "9d" can stay "9d" for up to about three hours past midnight (section 5). A skin change
   reaches them only through this device's copy of the settings, so one made on another device
@@ -2645,7 +2646,7 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 ### Open items not yet verified
 
 - **Android 15+ edge-to-edge has been seen only on an emulator** (API 36), not on a phone.
-  `enableEdgeToEdge()` (`MainActivity.kt:58`) draws the same way on every version, so the Android
+  `enableEdgeToEdge()` (`MainActivity.kt:62`) draws the same way on every version, so the Android
   11 phone gets the same layout. The bottom edge is left to the inset: the
   last element of each screen pads by `bottomInsets` (section 7), sheets by the navigation bar, and
   list content scrolls behind the navigation bar, which is transparent over the page rather than
@@ -2724,7 +2725,7 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 
 **Rule:** Wiring is manual dependency injection. One `AppContainer` per process holds the store, records, reminder scheduler, widget pusher, conflicts, backup and sync session as lazy members, reached through `AppContainer.from()` rather than a custom Application class, so receivers and widgets that run without the activity get the same objects. Its `started` is the cold-start load, run once per process, and the conflict scan follows it in the background.
 
-**Evidence:** `AppContainer` (`AppContainer.kt:29-37`); `AppContainer.from()` (`AppContainer.kt:84-87`); `started` (`AppContainer.kt:65-76`).
+**Evidence:** `AppContainer` (`AppContainer.kt:39-47`); `AppContainer.from()` (`AppContainer.kt:124-127`); `started` (`AppContainer.kt:105-116`).
 
 **Acceptance:** The manifest names no custom `Application` class, and nothing outside `AppContainer` constructs the members it holds.
 
@@ -2734,7 +2735,7 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 
 **Rule:** `MainActivity` is a plain `ComponentActivity`, the only activity, with `launchMode="singleTask"`. It holds the system splash until the cold-start load is done, then sets the Compose content: the theme, the navigation host and the one app-wide toast. Every `onResume()` reschedules the reminders and pushes the widgets, and `onNewIntent()` takes a widget's `amicorum://friend/<id>` while the app is running.
 
-**Evidence:** `MainActivity` (`MainActivity.kt:38`); `installSplashScreen()` (`MainActivity.kt:54-56`); `onResume()` (`MainActivity.kt:114-123`); `onNewIntent()` (`MainActivity.kt:126-130`).
+**Evidence:** `MainActivity` (`MainActivity.kt:42`); `installSplashScreen()` (`MainActivity.kt:58-60`); `onResume()` (`MainActivity.kt:144-153`); `onNewIntent()` (`MainActivity.kt:154-158`).
 
 **Acceptance:** The manifest declares one activity, and tapping a widget row while the app is open shows that friend without a second activity instance.
 
@@ -3002,7 +3003,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** The owner, 2026-12-11: "Fingerprint is completely optional and not required for normal function."
 
-**Evidence:** `AndroidKeystoreWrap` (`DeviceKeys.kt:33`), with `setUserAuthenticationRequired(false)` (`DeviceKeys.kt:51`); `DeviceKeyFile` (`DeviceKeys.kt:86`) and its `load()` (`DeviceKeys.kt:104-128`); the file, `DEVICE_KEY_FILE` (`AppContainer.kt:82`), in `noBackupFilesDir` (`AppContainer.kt:46`).
+**Evidence:** `AndroidKeystoreWrap` (`DeviceKeys.kt:33`), with `setUserAuthenticationRequired(false)` (`DeviceKeys.kt:51`); `DeviceKeyFile` (`DeviceKeys.kt:86`) and its `load()` (`DeviceKeys.kt:104-128`); the file, `DEVICE_KEY_FILE` (`AppContainer.kt:120`), in `noBackupFilesDir` (`AppContainer.kt:56`).
 
 **Acceptance:** `KeyVaultTest` passes `aSecondPhoneNeedsThePassphraseOnceThenOpensByItself`, `whenThePhonesKeyIsGoneThePassphraseIsAskedAgain`, `theKeyFileOpensOnlyTheVaultItWasSavedFor` and `aDamagedKeyFileMeansAskingAgainNotACrash`; `DeviceStateTest` passes, so R12 lists the key file. Checked on the 6T on 2026-12-12 with a vault made on the 9 Pro: it asked to unlock, a wrong passphrase got its message, the recovery key and then the passphrase each opened it, and the next start did not ask.
 
@@ -3035,7 +3036,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Rule:** While the vault is not open, the data store sees no folder: every read and write fails as it does with no folder picked, so nothing of the user's is written, in plain text or at all. While the folder holds data this phone has not opened (every state except Unlocked, NoFolder and NeedsSetup), start, every resume and pull-to-refresh leave the cache and reminders as they are, since rebuilt from an empty folder they would cancel every alarm; the widgets are repainted to say why they name no one whenever the vault is found shut (R45). The next full rebuild of the reminders, the nightly one or the one after an app update, reads the shut vault as no folder and cancels its alarms, so a locked phone posts no new nudge after that, though one already posted stays until it is swiped away or pressed; the unlock rebuilds them. When the vault opens, its data is loaded as a freshly picked folder's is, and anything made before (the starter tags, people added before setup) is written into it, encrypted. If that load fails, the store turns read-only and home shows its banner, instead of writing its old cache over the folder.
 
-**Evidence:** `VaultFolder` (`VaultFolder.kt:15`) and its `data()` (`VaultFolder.kt:32`); `holdsUnopenedData` (`VaultSession.kt:48-52`), read by `holdsUnopenedData()` (`SyncSession.kt:76`) at start, by `resumed()` (`SyncSession.kt:85`) on every resume (`MainActivity.kt:119`) and by `holdsUnopenedData()` (`SyncSession.kt:94`) on refresh; `opened()` (`VaultSession.kt:268`).
+**Evidence:** `VaultFolder` (`VaultFolder.kt:15`) and its `data()` (`VaultFolder.kt:32`); `holdsUnopenedData` (`VaultSession.kt:48-52`), read by `holdsUnopenedData()` (`SyncSession.kt:76`) at start, by `resumed()` (`SyncSession.kt:85`) on every resume (`MainActivity.kt:149`) and by `holdsUnopenedData()` (`SyncSession.kt:94`) on refresh; `opened()` (`VaultSession.kt:268`).
 
 **Acceptance:** `EncryptedStorageTest` passes; `VaultSessionTest` passes `beforeSetupNothingIsWrittenAndAfterItEverythingIsEncrypted`, `aFreshInstallPicksAFolderThenSetsUpAndTheFolderGetsEverything`, `aVaultThisPhoneHasNotOpenedLeavesRemindersAndTheCacheAlone` (start, resume and refresh) and `aFailedLoadAfterUnlockLeavesTheStoreReadOnly`; `ReminderSchedulerTest` passes `aClosedVaultsNextRebuildCancelsItsNudges`.
 
@@ -3047,7 +3048,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** The owner chose it from the scored options: a screenshot of the recovery key lands in the gallery, and usually in a photo backup.
 
-**Evidence:** `SecureWhile()` (`VaultSheets.kt:631-637`), and its call `SecureWhile(vaultShowing)` (`HomeScreen.kt:263`).
+**Evidence:** `SecureWhile()` (`VaultSheets.kt:635`), counted with the app lock's in `SecureHolds` (`VaultSheets.kt:643`), and its call `SecureWhile(vaultShowing)` (`HomeScreen.kt:263`).
 
 **Acceptance:** none automated, since no test reads the window's flags: on a phone, a screenshot during setup is refused. Checked on the 9 Pro on 2026-12-12: the window was SECURE on every vault sheet and `screencap` failed there, while on home with the sheets closed the flag was gone and `screencap` worked. The same on the 6T (Android 11), where a capture during setup came back empty rather than failing.
 
@@ -3111,18 +3112,26 @@ Substrings are not checked: NIST compares the whole secret.
 ### O-R46 · Lock screen and app lock
 
 **Rule:** Notifications show a friend's name only while the phone is unlocked (Android's private notification version). An app lock with fingerprint or device credential is optional, off by default, and guards the screens only. While it is on and the app is locked, widgets show nothing.
+- **Turning it on.** Settings → Privacy → "App lock", per phone. Turning it on or off first asks for a fingerprint or the phone's PIN, pattern or password (Android's own prompt), so only the owner changes it; a cancelled ask changes nothing. On a phone with no screen lock the row reads "Needs a screen lock on this phone" and a tap says "Set a screen lock on this phone first". Turning it on leaves the open app open.
+- **When it closes.** 5 minutes after the app was left, or at once when the screen turns off, whichever comes first; never while the app is in front. The screen turning off is known three ways: Android's broadcast; the app leaving the front because of it; and, on return, the phone having slept while the app was away (from Android 14 the broadcast waits while the app is cached, so it may come too late). A process started while it is on starts closed, since how long ago the app was left is not known then.
+- **While closed.** The app shows "Amicorum is locked" and an "Unlock" button, and asks at once on coming back; after a cancel the button asks again, one prompt at a time. No screen is composed underneath, so no name is drawn, read out by TalkBack or left in an open sheet's window; the screen that was open, and anything typed into it, come back with the unlock. Back leaves the app as it is rather than closing it, which on Android 11 would lose them. No toast shows over the lock, and one showing when it closes is dropped, since it may name someone or offer Undo. Reminders and their buttons keep working, since the data key needs no fingerprint; a widget shows no rows while it is closed, so there is nothing to tick until the unlock.
+- **Widgets.** While closed they name no one and say "Amicorum is locked. Tap to unlock." (R45's face); a tap opens the app at the lock. They are repainted when it closes (the screen turning off, or an alarm within a minute after 5 minutes away, which does not wake the phone), when a process starts closed, and after the unlock, once the data is loaded. Taking the names down goes out even in a read-only session (I6), which holds back only a push that names people.
+- **Recents and screenshots.** While the lock is on, Recents shows no picture of the app and screenshots are refused, on every screen (`FLAG_SECURE`, held alongside R42's).
+- **A screen lock removed later.** On the next return the app lock turns off and says "This phone has no screen lock now, so the app lock is off": it could never open again otherwise, and removing a screen lock takes that lock itself.
 
-**Status:** the notification half is built; the app lock and the widgets are not (phase P2). Each nudge is `VISIBILITY_PRIVATE` with a public version that says what kind of day it is and never who: "Someone you might think of", "🎂 A birthday today", "🎉 A plan today" (a plan's own title is left out, since plans are named after people), over "Unlock to see who.", and with no buttons.
+**Status:** built. Each nudge is `VISIBILITY_PRIVATE` with a public version that says what kind of day it is and never who: "Someone you might think of", "🎂 A birthday today", "🎉 A plan today" (a plan's own title is left out, since plans are named after people), over "Unlock to see who.", and with no buttons.
 
 **Known gap:** Android shows the public version only when the phone's own lock-screen setting hides sensitive content. Where it shows all content, the default on many phones, a private nudge shows the name. An app cannot override that: Android replaces the lock-screen setting an app gives its own channel with no override (seen on the 6T, 2026-12-13, where the channel came out at `-1000`), though Robolectric keeps it. Of the two test phones, the 6T hides sensitive content and the 9 Pro shows it. The owner chose on 2026-12-13 to keep this and say so: Settings → Reminders has a "Names on lock screen" row reading "Hidden", "Shown — tap to hide", "Shown — no screen lock" (where nothing is hidden), or "Tap to check" when the setting cannot be read. "Shown" and "Tap to check" first say in a sheet what to switch, then open Android's notification settings; "Hidden" opens them directly; no screen lock opens nothing and says why in a toast.
 
-**Why:** The owner decided it on 2026-12-11 (roadmap §3): a name on the lock screen tells anyone nearby whom the owner is thinking of.
+**Known gap (app lock):** if the app's process has ended, or is cached on Android 14 or later, when the screen turns off, the widgets keep their names until the alarm, at most 6 minutes after the app was left; the phone's own lock stands in front of them meanwhile. The app itself still opens locked, by the sleep check.
 
-**Evidence:** `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`); `LockScreenNames` (`SettingsPlatform.kt:23`); `lockScreenNames()` (`SettingsPlatform.kt:93`); `openLockScreenSettings()` (`SettingsPlatform.kt:110`); the row (`SettingsScreen.kt:236`).
+**Why:** The owner decided it on 2026-12-11 (roadmap §3): a name on the lock screen tells anyone nearby whom the owner is thinking of; the app lock is optional because "Fingerprint is completely optional and not required for normal function". On 2026-12-14 the owner chose when it closes ("5 minutes or until the screen locks") and to blank Recents and refuse screenshots while it is on, since a Recents picture would show the last screen's names to anyone without unlocking, and on Android 11 blocking screenshots is the only way to blank it.
 
-**Acceptance:** `ReminderSchedulerTest` passes `aLockedPhoneSeesTheKindOfNudgeButNoNameAndNoButtons` and `noLockScreenTitleNamesAnyone`; `SettingsScreenTest` passes `theLockScreenRowExplainsFirstAndCancelOpensNothing` and `withNoScreenLockTheRowSaysSoAndOpensNothing`. Once the rest is built: with the app lock on and the app locked, no widget shows a friend.
+**Evidence:** `AppLock` (`AppLock.kt:34`) with `returned()` (`AppLock.kt:68`), `appStarted()` (`AppLock.kt:80`), `appStopped()` (`AppLock.kt:91`), `graceOver()` (`AppLock.kt:98`), `screenOff()` (`AppLock.kt:103`), `widgetFace()` (`AppLock.kt:55`), `GRACE_MS` (`AppLock.kt:134`) and `SLEPT_MS` (`AppLock.kt:137`); `PrefsAppLockStore` (`AppLock.kt:15`); `SystemAuthenticator` (`Authenticator.kt:24`) allowing `ALLOWED` (`Authenticator.kt:42`); `AppLockGate()` (`AppLockScreen.kt:42`) and `AppLockScreen()` (`AppLockScreen.kt:54`) with its `BackHandler` (`AppLockScreen.kt:70`); `AppLockReceiver` (`AppLockReceiver.kt:17`) and its `schedule()` (`AppLockReceiver.kt:41`); `onStart()` (`MainActivity.kt:128`), `onStop()` (`MainActivity.kt:135`), `SecureWhile(lockOn)` (`MainActivity.kt:96`), `AppLockGate(` (`MainActivity.kt:100`) and the toast held back (`MainActivity.kt:120`); `appLock` (`AppContainer.kt:74`), dropping the toast (`AppContainer.kt:76`), and its screen-off listener (`AppContainer.kt:88`); the widgets told through `widgetFace` (`AppContainer.kt:64`), and the read-only gate that lets the locked face through (`WidgetPusher.kt:45`); the row, `Section("Privacy")` (`SettingsScreen.kt:261`); `SecureHolds` (`VaultSheets.kt:643`). `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`); `LockScreenNames` (`SettingsPlatform.kt:23`); `lockScreenNames()` (`SettingsPlatform.kt:93`); `openLockScreenSettings()` (`SettingsPlatform.kt:110`); the row (`SettingsScreen.kt:249`).
 
-**Since:** 2026-12-11 · owner · migrated
+**Acceptance:** `ReminderSchedulerTest` passes `aLockedPhoneSeesTheKindOfNudgeButNoNameAndNoButtons` and `noLockScreenTitleNamesAnyone`; `SettingsScreenTest` passes `theLockScreenRowExplainsFirstAndCancelOpensNothing` and `withNoScreenLockTheRowSaysSoAndOpensNothing`. For the app lock: `AppLockTest` passes all ten tests, `AppLockGateTest` all five, `SecureHoldsTest` passes `oneLettingGoLeavesItSetForTheOther`, `WidgetDataPathTest` passes `readOnlyStillTakesTheNamesDownWhenShut`, and `SettingsScreenTest` passes `theAppLockAsksFirstThenTurnsOnAndOff`, `aCancelledAskLeavesTheAppLockAsItWas` and `withNoScreenLockTheAppLockSaysSoAndStaysOff`. On the 6T (Android 11, 2026-12-14): the row reads as above and is off; a tap opens Android's prompt "Unlock Amicorum", and cancelling it saves nothing; a process started with the lock on opens the prompt at once, and behind it shows only "Amicorum is locked" and "Unlock"; a screenshot comes back empty, Recents shows a blank card, the widget data names no one with `closed=LOCKED`, and both reminder alarms are kept; Back on the lock leaves the app stopped, not finished; turned off again, the widget names the person once more and the app reopens on the screen it showed before. Unlocking with the owner's own fingerprint or PIN, and leaving, coming back and the screen turning off, are checked by hand.
+
+**Since:** 2026-12-11 · owner · migrated; app lock built 2026-12-14 to the owner's choices
 
 ## Acceptance list
 
@@ -3166,7 +3175,7 @@ Substrings are not checked: NIST compares the whole secret.
 - R43 · Encrypted backups: an encrypted backup imports under its name or with a " (1)" suffix, and is refused under any other name or on another phone.
 - R44 · Two vaults in one folder: the conflict scan keeps another vault's files; a phone whose vault lost the header brings its people into the folder's vault at unlock, keeping its old key until all of them are in, says why its old passphrase is refused, and a vault whose key is not at hand is asked for from a home banner.
 - R45 · Actions taken while locked: a widget tick or a nudge button on a phone that cannot open the data saves nothing and says why, the nudge stays, and the widgets say why they name no one.
-- R46 · Lock screen and app lock: a nudge is private and its public version names no one; Settings says whether the phone's own setting hides names and opens it; once built, the app lock hides friends from widgets.
+- R46 · Lock screen and app lock: a nudge is private and its public version names no one; Settings says whether the phone's own setting hides names and opens it; the app lock, off by default, asks before it changes, closes 5 minutes after leaving or when the screen turns off, shows no screen and no widget names while closed, and blanks Recents while on.
 
 ## Out of scope
 

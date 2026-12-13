@@ -168,6 +168,21 @@ class WidgetDataPathTest {
         assertEquals(1, updates)
     }
 
+    // SPEC R46: a read-only session (I6) holds back a push that names people, not one that takes
+    // them down; the app lock pushes straight to the widgets for that reason.
+    @Test fun readOnlyStillTakesTheNamesDownWhenShut() {
+        records.saveFriend(Friend(id = "ana", name = "Ana"))
+        store.blockWrites()
+        val pusher = WidgetPusher(context, { records }, scope, clock = { now }, update = { updates++ }, closed = { shut })
+        shut = Closed.LOCKED
+        pusher.pushWidgets()
+        assertFalse(prefs(WIDGET_PREFS_KEY)!!.contains("Ana"))
+        assertEquals(Closed.LOCKED, readWidgetState(context).closed)
+        shut = null
+        pusher.pushWidgets()
+        assertEquals("unlocked but read-only: nothing is pushed", Closed.LOCKED, readWidgetState(context).closed)
+    }
+
     @Test fun aSkinOrModeChangePushesOtherSettingsDoNot() = runBlocking {
         val job = pushOnThemeChange(scope, store, records)
         val pushedBefore = updates

@@ -626,12 +626,35 @@ private fun FolderStateSheet(state: VaultState, onDismiss: () -> Unit, onRetry: 
     }
 }
 
-/** Blocks screenshots of the activity while [active] (the Recents thumbnail included). */
+/**
+ * Blocks screenshots of the activity while [active] (the Recents thumbnail included). Counted
+ * per window: the app lock (R46) and a vault sheet (R42) may both hold it, and one letting go
+ * leaves it set for the other.
+ */
 @Composable
 fun SecureWhile(active: Boolean) {
     val activity = androidx.activity.compose.LocalActivity.current ?: return
     DisposableEffect(active) {
-        if (active) activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { if (active) activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        if (active) SecureHolds.hold(activity.window)
+        onDispose { if (active) SecureHolds.release(activity.window) }
+    }
+}
+
+internal object SecureHolds {
+    private val holds = java.util.WeakHashMap<android.view.Window, Int>()
+
+    fun hold(window: android.view.Window) {
+        val n = holds[window] ?: 0
+        holds[window] = n + 1
+        if (n == 0) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    fun release(window: android.view.Window) {
+        val n = (holds[window] ?: return) - 1
+        if (n > 0) holds[window] = n
+        else {
+            holds.remove(window)
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 }

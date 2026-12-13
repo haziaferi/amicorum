@@ -40,9 +40,10 @@ class WidgetPusher(
 
     override fun pushWidgets() {
         val r = records()
-        if (r.store.writesBlocked) return
-        val now = clock()
         val shut = closed()
+        // I6 holds back a push that names people; one that takes them down still goes out.
+        if (r.store.writesBlocked && shut == null) return
+        val now = clock()
         val summaries = encodeSummaries(summarise(if (shut == null && r.store.hasGrant) r.activeFriends() else emptyList(), now))
         val theme = encodeTheme(widgetTheme(r.getSettings()))
         synchronized(widgetPrefsLock) {

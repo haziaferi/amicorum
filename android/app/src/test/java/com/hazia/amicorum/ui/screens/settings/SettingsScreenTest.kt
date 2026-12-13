@@ -16,6 +16,9 @@ import com.hazia.amicorum.data.FolderStatus
 import com.hazia.amicorum.data.PendingGrant
 import com.hazia.amicorum.domain.Friend
 import com.hazia.amicorum.domain.Tag
+import com.hazia.amicorum.lock.AppLock
+import com.hazia.amicorum.lock.FakeAuthenticator
+import com.hazia.amicorum.lock.MemoryAppLockStore
 import com.hazia.amicorum.ui.sheets.RecentChanges
 import com.hazia.amicorum.ui.sheets.TestEnv
 import com.hazia.amicorum.ui.sheets.setThemed
@@ -64,6 +67,9 @@ class SettingsScreenTest {
     private val platform = FakePlatform()
     private var wentBack = 0
     private var wentHome = 0
+    private val lockStore = MemoryAppLockStore()
+    private val appLock = AppLock(lockStore, { 0L })
+    private val auth = FakeAuthenticator()
 
     private fun show(fontScale: Float = 1f) {
         val deps = SettingsDeps(
@@ -71,6 +77,7 @@ class SettingsScreenTest {
             pickFolder = ActivityResultContracts.OpenDocumentTree(),
             takeGrant = { PendingGrant(FolderStatus(true, "test")) },
             readText = { null },
+            appLock = appLock, authenticator = auth,
         )
         compose.setThemed {
             val d = LocalDensity.current
@@ -121,6 +128,41 @@ class SettingsScreenTest {
     }
 
     private fun row(text: String) = compose.onNodeWithText(text).performScrollTo()
+
+    // SPEC R46: the app lock is off by default, and turning it on or off asks for the owner first.
+    @Test fun theAppLockAsksFirstThenTurnsOnAndOff() {
+        show()
+        val sw = compose.onNodeWithTag("switch-App lock").performScrollTo()
+        sw.assertIsOff()
+        row(APP_LOCK_OFF).assertExists()
+        sw.performClick()
+        assertEquals(1, auth.asked)
+        sw.assertIsOn()
+        assertTrue(lockStore.on)
+        assertTrue("turning it on locked the open app", !appLock.locked.value)
+        row(APP_LOCK_ON).assertExists()
+        sw.performClick()
+        assertEquals(2, auth.asked)
+        sw.assertIsOff()
+        assertTrue(!lockStore.on)
+    }
+
+    @Test fun aCancelledAskLeavesTheAppLockAsItWas() {
+        auth.answer = false
+        show()
+        compose.onNodeWithTag("switch-App lock").performScrollTo().performClick().assertIsOff()
+        assertEquals(1, auth.asked)
+        assertTrue(!lockStore.on)
+    }
+
+    @Test fun withNoScreenLockTheAppLockSaysSoAndStaysOff() {
+        auth.available = false
+        show()
+        row(APP_LOCK_UNAVAILABLE).assertExists()
+        compose.onNodeWithTag("switch-App lock").performScrollTo().performClick().assertIsOff()
+        assertEquals(0, auth.asked)
+        assertEquals(APP_LOCK_NEEDS_LOCK, toastText())
+    }
 
     @Test fun everyRowShowsItsValue() {
         r.saveTag(Tag(id = "t", name = "Family", cadenceDays = 30))

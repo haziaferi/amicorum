@@ -25,10 +25,14 @@ import com.hazia.amicorum.integrations.ActivityResultsBridge
 import com.hazia.amicorum.integrations.DecoderAvatarImages
 import com.hazia.amicorum.integrations.DeviceIntegrations
 import com.hazia.amicorum.integrations.ProviderContacts
+import com.hazia.amicorum.lock.AppLockGate
+import com.hazia.amicorum.lock.AppLockReceiver
+import com.hazia.amicorum.lock.LOCK_DROPPED
 import com.hazia.amicorum.ui.AppNavHost
 import com.hazia.amicorum.ui.friendIdFromUrl
 import com.hazia.amicorum.ui.screens.add.LocalAddIntegrations
 import com.hazia.amicorum.ui.screens.detail.LocalDetailIntegrations
+import com.hazia.amicorum.ui.screens.home.SecureWhile
 import com.hazia.amicorum.ui.sheets.ToastHost
 import com.hazia.amicorum.ui.sheets.Toaster
 import com.hazia.amicorum.ui.theme.AppFrame
@@ -86,27 +90,53 @@ class MainActivity : ComponentActivity() {
             // the theme; AmicorumTheme falls back for an unknown skin or mode.
             val revision by container.store.revision.collectAsStateWithLifecycle()
             val settings = remember(revision) { container.records.getSettings() }
+            val lockOn by container.appLock.on.collectAsStateWithLifecycle()
+            val locked by container.appLock.locked.collectAsStateWithLifecycle()
+            // R46: with the app lock on, Recents shows no thumbnail and screenshots are refused.
+            SecureWhile(lockOn)
             AmicorumTheme(skin = settings.skin, mode = settings.mode) {
                 AppFrame {
                     Box(Modifier.fillMaxSize()) {
-                        if (loaded) {
-                            CompositionLocalProvider(
-                                LocalAddIntegrations provides integrations,
-                                LocalDetailIntegrations provides integrations,
-                            ) {
-                                AppNavHost(
-                                    pendingFriendId = pendingFriendId,
-                                    onFriendOpened = { pendingFriendId = null },
-                                )
+                        AppLockGate(
+                            locked = locked,
+                            authenticate = { done -> container.authenticator.authenticate(this@MainActivity, done) },
+                            onUnlocked = container.appLock::unlocked,
+                        ) {
+                            if (loaded) {
+                                CompositionLocalProvider(
+                                    LocalAddIntegrations provides integrations,
+                                    LocalDetailIntegrations provides integrations,
+                                ) {
+                                    AppNavHost(
+                                        pendingFriendId = pendingFriendId,
+                                        onFriendOpened = { pendingFriendId = null },
+                                    )
+                                }
                             }
                         }
                         // The one toast for every screen, so a toast raised just before navigating
                         // (Backup imported, then home) survives it; an open sheet draws its own.
-                        ToastHost(Modifier.align(Alignment.BottomCenter).bottomInsetPadding())
+                        // None over the lock: a toast may name someone or offer Undo.
+                        if (!locked) ToastHost(Modifier.align(Alignment.BottomCenter).bottomInsetPadding())
                     }
                 }
             }
         }
+    }
+
+    // R46: when the app lock closes on coming back, and the grace alarm on leaving.
+    override fun onStart() {
+        super.onStart()
+        val container = AppContainer.from(this)
+        AppLockReceiver.cancel(this)
+        if (container.appLock.appStarted(container.authenticator.available())) Toaster.show(LOCK_DROPPED)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations) return
+        val interactive = getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
+        if (AppContainer.from(this).appLock.appStopped(interactive)) AppLockReceiver.schedule(this)
     }
 
     // Every resume rebuilds the reminders and the widget summary (the first time is init()'s).
