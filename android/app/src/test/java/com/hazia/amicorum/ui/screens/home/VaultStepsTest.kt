@@ -27,6 +27,7 @@ import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.data.VaultSession
 import com.hazia.amicorum.data.crypto.DeviceKeyFile
 import com.hazia.amicorum.data.crypto.FakeDeviceWrap
+import com.hazia.amicorum.data.crypto.FileCipher
 import com.hazia.amicorum.data.crypto.KeyVault
 import com.hazia.amicorum.data.crypto.Vault
 import com.hazia.amicorum.data.crypto.VaultFolder
@@ -35,6 +36,7 @@ import com.hazia.amicorum.data.crypto.testKdf
 import com.hazia.amicorum.ui.sheets.Toaster
 import com.hazia.amicorum.ui.sheets.setThemed
 import com.hazia.amicorum.ui.sheets.settle
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -235,6 +237,64 @@ class VaultStepsTest {
         compose.onNodeWithTag("vault-set-up-new").performClick()
         compose.settle()
         compose.onNodeWithTag("vault-passphrase").assertExists()
+    }
+
+    /** Another device's vault, as the sync would bring it into [disk]. */
+    private fun otherDevicesHeader(): String {
+        val elsewhere = FakeFolder()
+        KeyVault(elsewhere, DeviceKeyFile(tmp.newFolder().resolve("elsewhere.json"), FakeDeviceWrap())) { testKdf() }
+            .setup("blue kettle moss river".toCharArray())
+        return elsewhere.disk.getValue(Vault.HEADER_PATH)
+    }
+
+    @Test fun theWaitStopsLookingWhileTheAppIsInTheBackground() {
+        val vault = session()
+        show(vault)
+        compose.onNodeWithTag("vault-other-device").performClick()
+        compose.settle()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        disk.disk[Vault.HEADER_PATH] = otherDevicesHeader()
+        compose.mainClock.advanceTimeBy(WAIT_CHECK_MS * 3)
+        compose.settle()
+        assertEquals(VaultState.NeedsSetup, vault.state.value)
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.mainClock.advanceTimeBy(WAIT_CHECK_MS)
+        compose.settle()
+        assertTrue(vault.state.value is VaultState.NeedsSecret)
+    }
+
+    @Test fun aMissingVaultFileKeepsBeingLookedForUntilItArrives() {
+        // The sync brought a record before the vault file.
+        disk.disk["friend_index.json"] = FileCipher.MAGIC + "AAAA"
+        val vault = session()
+        show(vault)
+        compose.onNodeWithText("The vault file is missing").assertExists()
+        disk.disk[Vault.HEADER_PATH] = otherDevicesHeader()
+        compose.mainClock.advanceTimeBy(WAIT_CHECK_MS)
+        compose.settle()
+        compose.onNodeWithText("Unlock this folder").assertExists()
+    }
+
+    @Test fun aVaultArrivingDuringSetupMovesToItsUnlockInsteadOfAnError() {
+        val vault = session()
+        show(vault)
+        startNew()
+        choosePassphrase("blue kettle moss river")
+        val key = shownKey()
+        compose.onNodeWithTag("vault-key-continue").performClick()
+        compose.settle()
+        val arrived = otherDevicesHeader()
+        disk.disk[Vault.HEADER_PATH] = arrived
+
+        compose.onNodeWithTag("vault-check-field").performTextInput(key)
+        compose.onNodeWithTag("vault-check").performClick()
+        compose.waitUntil(5000) { vault.state.value is VaultState.NeedsSecret }
+        compose.settle()
+        compose.onNodeWithText("Unlock this folder").assertExists()
+        assertEquals(ARRIVED_DURING_SETUP, Toaster.current.value?.text)
+        // The other device's vault is untouched; this phone's setup wrote nothing.
+        assertEquals(mapOf(Vault.HEADER_PATH to arrived), disk.disk.toMap())
     }
 
     @Test fun aPlainFolderSaysWhyAndOffersAnother() {
