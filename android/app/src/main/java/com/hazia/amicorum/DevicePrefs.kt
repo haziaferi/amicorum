@@ -11,4 +11,5 @@ object DevicePrefs {
     const val ONBOARDING = "amicorum_onboarding"
     const val WIDGET = "amicorum_widget_data"
     const val REMINDERS = "reminders"
+    const val APP_LOCK = "amicorum_app_lock"
 }

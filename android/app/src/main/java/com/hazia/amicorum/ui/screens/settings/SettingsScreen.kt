@@ -2,6 +2,9 @@ package com.hazia.amicorum.ui.screens.settings
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.LocalActivity
+import com.hazia.amicorum.lock.AppLock
+import com.hazia.amicorum.lock.Authenticator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
@@ -96,6 +99,8 @@ class SettingsDeps(
     val takeGrant: (Uri?) -> PendingGrant,
     /** The picked backup file's text and name, or null when it cannot be read. */
     val readText: suspend (Uri) -> PickedFile?,
+    val appLock: AppLock,
+    val authenticator: Authenticator,
 )
 
 /** A file the user picked: its [text], and its [name] when the provider gives one. */
@@ -124,6 +129,7 @@ fun SettingsDestination(onBack: () -> Unit, onGoHome: () -> Unit) {
                     }
                 }
             },
+            appLock = c.appLock, authenticator = c.authenticator,
         )
     }
     SettingsScreen(deps, onBack, onGoHome)
@@ -143,6 +149,10 @@ const val LOCK_NAMES_BODY = "Android decides this for every app. On the next scr
     "options and turn off showing sensitive content when locked (“Sensitive notifications” on some phones). " +
     "Reminders on the lock screen then say only what kind of day it is, such as “A birthday today”."
 const val NO_LOCK_TOAST = "Without a screen lock, the lock screen hides nothing"
+const val APP_LOCK_ON = "Asks for your fingerprint or screen lock after 5 minutes away, or once the screen turns off. Widgets show no names while it’s locked."
+const val APP_LOCK_OFF = "Ask for your fingerprint or screen lock to open Amicorum"
+const val APP_LOCK_UNAVAILABLE = "Needs a screen lock on this phone"
+const val APP_LOCK_NEEDS_LOCK = "Set a screen lock on this phone first"
 
 @Composable
 fun SettingsScreen(deps: SettingsDeps, onBack: () -> Unit, onGoHome: () -> Unit) {
@@ -166,6 +176,9 @@ fun SettingsScreen(deps: SettingsDeps, onBack: () -> Unit, onGoHome: () -> Unit)
     val exact = remember(resumes) { deps.platform.exactAlarmsGranted() }
     val battery = remember(resumes) { deps.platform.batteryUnrestricted() }
     val lockNames = remember(resumes) { deps.platform.lockScreenNames() }
+    val canLock = remember(resumes) { deps.authenticator.available() }
+    val appLockOn by deps.appLock.on.collectAsStateWithLifecycle()
+    val activity = LocalActivity.current
     var folder by remember { mutableStateOf<FolderStatus?>(null) }
     LaunchedEffect(rev, resumes) { folder = runCatching { records.store.fsStatus() }.getOrElse { FolderStatus(false, null) } }
 
@@ -244,6 +257,18 @@ fun SettingsScreen(deps: SettingsDeps, onBack: () -> Unit, onGoHome: () -> Unit)
                     }
                     Divider()
                     NavRow("Tag check-in defaults", plural(tagCount, " tag", " tags")) { sheet = SettingsSheet.TAGS }
+                }
+                Section("Privacy") {
+                    // R46: turning it on or off asks first, so only the owner changes it.
+                    val sub = when { appLockOn -> APP_LOCK_ON; canLock -> APP_LOCK_OFF; else -> APP_LOCK_UNAVAILABLE }
+                    SwitchRow("App lock", sub, appLockOn) {
+                        when {
+                            !appLockOn && !canLock -> Toaster.show(APP_LOCK_NEEDS_LOCK)
+                            activity != null -> deps.authenticator.authenticate(activity) { ok ->
+                                if (ok) { if (appLockOn) deps.appLock.turnOff() else deps.appLock.turnOn() }
+                            }
+                        }
+                    }
                 }
                 Section("Sync") {
                     val f = folder

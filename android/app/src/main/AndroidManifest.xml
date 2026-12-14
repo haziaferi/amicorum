@@ -29,6 +29,10 @@
          The avatar comes from the system Photo Picker, which needs no storage permission. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
+    <!-- The optional app lock (lock/Authenticator.kt, SPEC R46): Android's own fingerprint or
+         screen-lock prompt. A normal permission, granted at install; nothing asks for it. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- No android.permission.INTERNET: fonts are bundled (res/font) and every outbound
          link (sms:/mailto:, wa.me, t.me and signal.me for the messaging apps, the calendar
          app, a share-sheet target for the vCard or the .ics fallback) is handed to another
@@ -111,6 +115,12 @@
              (Logged it / Next week / Wished them). Only the app's own PendingIntents reach it. -->
         <receiver
             android:name=".reminders.ReminderReceiver"
+            android:exported="false" />
+
+        <!-- The app lock's grace alarm (lock/AppLockReceiver.kt): 5 minutes after the app was
+             left, the widgets stop naming anyone. Only the app's own PendingIntent reaches it. -->
+        <receiver
+            android:name=".lock.AppLockReceiver"
             android:exported="false" />
 
         <!-- Re-arms the saved reminder plan after a reboot (RECEIVE_BOOT_COMPLETED), and on
