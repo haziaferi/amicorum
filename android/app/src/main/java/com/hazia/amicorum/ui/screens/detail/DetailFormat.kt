@@ -49,6 +49,25 @@ fun factHeading(fact: Fact, now: ZonedDateTime): String {
     return if (day.isEmpty()) factLabel(fact) else "${factLabel(fact)} · $day"
 }
 
+/**
+ * What an empty timeline says, naming whatever emptied it: nothing logged at all, a kind with
+ * none ("No notes yet."), or a range with none of that kind ("No notes in this range yet.").
+ */
+fun timelineEmptyText(f: Friend, now: ZonedDateTime, kind: TimelineKind, range: TimeRange): String {
+    if (timelineOf(f, now, TimelineKind.ALL, TimeRange.ALL).isEmpty()) return "Nothing logged yet."
+    val what = when (kind) {
+        TimelineKind.ALL -> null
+        TimelineKind.REACH_OUTS -> "No reach-outs"
+        TimelineKind.NOTES -> "No notes"
+        TimelineKind.EVENTS -> "No past dates"
+    }
+    return when {
+        range == TimeRange.ALL && what != null -> "$what yet."
+        what != null -> "$what in this range yet."
+        else -> "Nothing here in this range yet."
+    }
+}
+
 /** The labels over the two chip rows, so the two choices read as two. */
 const val TIMELINE_KIND_LABEL = "Show"
 const val TIMELINE_RANGE_LABEL = "When"

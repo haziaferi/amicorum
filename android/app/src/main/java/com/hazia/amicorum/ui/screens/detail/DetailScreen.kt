@@ -250,7 +250,7 @@ fun DetailScreen(
             }
             TimelineCard(
                 entries = timelineOf(f, at, kind, range),
-                filtered = kind != TimelineKind.ALL || range != TimeRange.ALL,
+                emptyText = timelineEmptyText(f, at, kind, range),
                 showAll = showAll,
                 at = at,
                 onShowAll = { showAll = true },
@@ -305,6 +305,7 @@ fun DetailScreen(
                 onDismiss = { sheet = null },
                 label = fact.label,
                 text = fact.text,
+                onRemove = { removeFact(records, friendId, factId) },
             )
         }
     }
@@ -408,7 +409,8 @@ private fun FactsCard(f: Friend, at: ZonedDateTime, onAdd: () -> Unit, onEdit: (
                     Muted(factHeading(fact, at))
                     Text(fact.text, style = MaterialTheme.typography.bodyMedium)
                 }
-                SupportIconButton(AppIcon.X, "Remove $label", { onRemove(fact.id) }, iconSize = 14.dp)
+                // Named by its text too, as a gift idea is: two "Kids" or two "Note" facts are common.
+                SupportIconButton(AppIcon.X, "Remove $label: ${fact.text}", { onRemove(fact.id) }, iconSize = 14.dp)
             }
             RowDivider()
         }
@@ -537,7 +539,7 @@ private fun RemindersCard(
 @Composable
 private fun TimelineCard(
     entries: List<TimelineEntry>,
-    filtered: Boolean,
+    emptyText: String,
     showAll: Boolean,
     at: ZonedDateTime,
     onShowAll: () -> Unit,
@@ -548,7 +550,7 @@ private fun TimelineCard(
     val shown = if (showAll) entries else entries.take(TIMELINE_SHOWN)
     DetailCard {
         if (shown.isEmpty()) {
-            Muted(if (filtered) "Nothing here in this range yet." else "Nothing logged yet.", Modifier.padding(horizontal = 14.dp, vertical = 14.dp))
+            Muted(emptyText, Modifier.padding(horizontal = 14.dp, vertical = 14.dp))
         }
         shown.forEachIndexed { i, e ->
             if (i > 0) RowDivider()
@@ -564,11 +566,13 @@ private fun TimelineCard(
                 }
                 is TimelineEntry.Event -> CardRow {
                     val label = e.date.label.ifEmpty { "A date" }
+                    val day = shortDate(e.date.dateISO + "T12:00:00", at)
                     Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
                         Text(label, Modifier.testTag(DetailTags.EVENT_LABEL), style = MaterialTheme.typography.bodyMedium)
-                        Muted(shortDate(e.date.dateISO + "T12:00:00", at))
+                        Muted(day)
                     }
-                    SupportIconButton(AppIcon.X, "Remove $label", { onRemoveDate(e.date.id) }, iconSize = 14.dp)
+                    // Named by its day too, as a reach-out is: an unnamed date reads "A date".
+                    SupportIconButton(AppIcon.X, "Remove $label on $day", { onRemoveDate(e.date.id) }, iconSize = 14.dp)
                 }
             }
         }

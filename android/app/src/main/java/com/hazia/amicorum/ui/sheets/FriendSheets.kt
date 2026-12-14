@@ -153,8 +153,10 @@ fun DateSheet(records: Records, friendId: String, onDismiss: () -> Unit, today: 
 
 /**
  * "Add a fact" or, with [label] and [text] given, "Edit fact": what it is (typed, or one tap on a
- * suggested label) and what is known. [onSave] gets both as typed; blank text just closes. The
- * caller saves, so this sheet serves adding and editing alike.
+ * suggested label) and what is known. [onSave] gets both as typed. The caller saves, so this
+ * sheet serves adding and editing alike. Adding, blank text just closes, as an empty note does.
+ * Editing, emptying the text is how people delete, so the button turns into "Remove fact" and
+ * calls [onRemove], which acts with Undo like the row's own remove.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -164,6 +166,7 @@ fun FactSheet(
     onDismiss: () -> Unit,
     label: String = "",
     text: String = "",
+    onRemove: (() -> Unit)? = null,
 ) {
     var l by rememberSaveable { mutableStateOf(label) }
     var t by rememberSaveable { mutableStateOf(text) }
@@ -188,9 +191,13 @@ fun FactSheet(
             placeholder = { Text("Peanuts. Carries an EpiPen") },
             minLines = 2,
         )
-        SheetSaveButton("Save") {
-            if (t.isNotBlank()) onSave(l, t)
-            close()
+        if (t.isBlank() && onRemove != null) {
+            SheetSaveButton("Remove fact") { onRemove(); close() }
+        } else {
+            SheetSaveButton("Save") {
+                if (t.isNotBlank()) onSave(l, t)
+                close()
+            }
         }
     }
 }

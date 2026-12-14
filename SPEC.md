@@ -158,7 +158,7 @@ forgetmenot was a Capacitor WebView app (JavaScript UI, Kotlin plugins) until ph
 | Detail screen | "Earlier…" | logs a reach-out on a picked date |
 | Detail screen timeline (R48) | remove | deletes one wrong reach-out |
 
-**Evidence:** `FriendRow()` (`HomeRow.kt:134-138`) on home; `LogActions()` (`DetailScreen.kt:350`), `ReachOutRow()` (`DetailScreen.kt:587`) and `HeaderBlock()` (`DetailScreen.kt:317`), which says when the user was last in touch, on the detail screen; the empty log of a friend added with a note at `AddForm.kt:213-215`.
+**Evidence:** `FriendRow()` (`HomeRow.kt:134-138`) on home; `LogActions()` (`DetailScreen.kt:351`), `ReachOutRow()` (`DetailScreen.kt:591`) and `HeaderBlock()` (`DetailScreen.kt:318`), which says when the user was last in touch, on the detail screen; the empty log of a friend added with a note at `AddForm.kt:213-215`.
 
 **Acceptance:** Each row's control adds or removes exactly one entry in `contacts`; adding a friend with a first note, or adding a note later, leaves `contacts` unchanged.
 
@@ -425,7 +425,7 @@ The JDK the Gradle daemon runs on is pinned to 21 by `gradle/gradle-daemon-jvm.p
 
 **Rule:** Until a folder is chosen, home shows a banner saying nothing is saved, which opens the folder picker. Home checks when its data changes until it has seen a folder, and on every resume and after every pick even after that, so the banner comes back when the grant is lost (revoked, or the folder deleted). A check that fails shows no banner and does not count as a folder seen.
 
-**Evidence:** The check, `HomeScreen.kt:200-209`; the banner, `HomeScreen.kt:307-309`; `folderSeen`, `HomeModel.kt:114-115`; the grant is read afresh by `refreshGrant()` (`CachedStore.kt:306`) through `folderGranted` (`HomeScreen.kt:122`).
+**Evidence:** The check, `HomeScreen.kt:200-209`; the banner, `HomeScreen.kt:307-309`; `folderSeen`, `HomeModel.kt:116-117`; the grant is read afresh by `refreshGrant()` (`CachedStore.kt:306`) through `folderGranted` (`HomeScreen.kt:122`).
 
 **Acceptance:** With no folder the banner shows and a tap on it opens the picker; once a folder is picked the banner goes; if the grant is then lost, the banner is back on the next resume.
 
@@ -497,18 +497,18 @@ contact, so a friend added with an opening note still classifies as "new" (`AddF
 Entries are prepended (`addContact()`, `Classify.kt:33`), but nothing depends on list order —
 `latestContact()` (`Classify.kt:18`) scans the whole list by date, so a back-dated log sorts
 correctly wherever it lands. The back-dated log anchors the chosen day at noon local time
-(`noonTimestamp()`, `FriendSheets.kt:223`) so a timezone offset cannot move it to the
+(`noonTimestamp()`, `FriendSheets.kt:230`) so a timezone offset cannot move it to the
 neighbouring day, and the picker's default and maximum are today's *local* date
-(`LogDateSheet()`, `FriendSheets.kt:232-267`; `localDateISO()`, `Dates.kt:48` for the stored
+(`LogDateSheet()`, `FriendSheets.kt:239-274`; `localDateISO()`, `Dates.kt:48` for the stored
 day strings), since the UTC timestamp is a different calendar day for part of every day.
 
 A reach-out may carry a **kind**, `call`, `meet` or `text` (`CONTACT_KINDS`,
 `Config.kt:47`); `addContact()` keeps only those, and the backup validator drops any
 other value without dropping the reach-out. Logging never asks for it, so one tap stays one tap:
-the log-date sheet offers it as optional chips (`KindChips()`, `FriendSheets.kt:278`), the offer
+the log-date sheet offers it as optional chips (`KindChips()`, `FriendSheets.kt:285`), the offer
 after Message logs `text` (`offer()`, `HomeIntegrations.kt:35-43`), and any reach-out on the timeline can set
-or change it afterwards (`KindSheet()`, `FriendSheets.kt:290`). The detail header then reads
-"Last in touch 3 days ago, in person" (`lastInTouchLine()`, `DetailFormat.kt:119`). A kind changed
+or change it afterwards (`KindSheet()`, `FriendSheets.kt:297`). The detail header then reads
+"Last in touch 3 days ago, in person" (`lastInTouchLine()`, `DetailFormat.kt:138`). A kind changed
 on two devices at once follows the winning copy: `mergeFriendLogsJson()` (`Conflicts.kt:75`)
 matches entries by id and does not compare their fields.
 
@@ -947,7 +947,7 @@ copy is adopted — written to the canonical name, hydrated into the cache, its 
 index if missing — by the local `adopt()` helper (`Conflicts.kt:118-123`). When the canonical copy
 wins, it is rewritten only if the merge below added entries to it (`Conflicts.kt:168`). The toast
 says the older edits were kept: "N sync conflicts resolved automatically; the older edits are kept
-beside their records" (`autoResolvedText()`, `HomeModel.kt:99-103`).
+beside their records" (`autoResolvedText()`, `HomeModel.kt:101-105`).
 
 A friend's logs are not lost with the losing copy. `contacts`, `notes`, `dates`, `gifts` and `facts`
 grow one entry at a time, each with its own id, so whichever copy wins the other fields, the winner
@@ -1060,12 +1060,12 @@ From `days` fall the other three fields:
 - `code` is `formatCode()` (`Dates.kt:50`): `today` at `days <= 0`, `Nd` under 30, `Nm` (rounded
   months) under 365, `Ny` above.
 
-`buildHome()` (`HomeModel.kt:67`) buckets the active friends into those sections and emits them in
+`buildHome()` (`HomeModel.kt:69`) buckets the active friends into those sections and emits them in
 fixed order — "Been a while", "In between", "Recently in touch" (`SECTION_TITLES`,
 `HomeModel.kt:29-33`) — and an empty section emits no heading. Within a section the order is the
 widgets' (section 5): by how far into their own cadence each friend is, `days / cadence`, highest
 first, so a weekly friend a month out comes before a yearly one at 400 days; "In between" instead
-puts the soonest due first (`HomeModel.kt:83-87`). Each row is two sibling targets, open and Log,
+puts the soonest due first (`HomeModel.kt:85-89`). Each row is two sibling targets, open and Log,
 never one nested in the other (`FriendRow()`, `HomeRow.kt:86`), so a screen reader announces both
 rather than treating the inner one as part of the outer. A paused friend shows a moon glyph in
 place of the code, with "Paused" as the open target's state description (`HomeRow.kt:112-126`);
@@ -1075,13 +1075,14 @@ the switch is on the detail screen.
 search typed, home shows one section, "Maybe today": the first three of "Been a while" then "In
 between", in the order above (`SMALL_HOME_COUNT`, `HomeModel.kt:36`), or a line saying nobody is
 due. Below it, "Show everyone (N)" opens the full list until the app restarts or Smaller home is
-toggled (`HomeSession.showAll`, `HomeModel.kt:111`) and moves focus to its first row
+toggled (`HomeSession.showAll`, `HomeModel.kt:113`) and moves focus to its first row
 (`HomeScreen.kt:274-279`). A search always looks through everyone. The detail screen reads the
 cadence back as the day of the next nudge, "Next nudge around …", from the same `nextCheckIn()`
-the scheduler uses (`DetailScreen.kt:484-485`).
+the scheduler uses (`DetailScreen.kt:486-487`).
 
 Search folds case and accents (`foldText()`, `Text.kt:96`), so "zoe" finds "Zoë", and matches a
-friend's notes and tag names as well as the name (`matchesQuery()`, `HomeModel.kt:57`).
+friend's notes, facts (label or text) and tag names as well as the name (`matchesQuery()`,
+`HomeModel.kt:58`), so "peanut" finds whoever the allergy was written about.
 
 **After Message.** The app cannot see whether a message was sent, so it asks once. The detail
 screen's Message button records the hand-off (`AfterMessage.handedOff()`,
@@ -1227,7 +1228,7 @@ nudge has two buttons, "Logged it" and "Next week", and the friend's id; a group
 id and only "Next week", since there is no one friend to log. A birthday nudge has one button,
 "Wished them", which logs a reach-out exactly as "Logged it" does (`ReminderAction`,
 `ReminderPlan.kt:28-32`); the detail screen offers the same as "Mark as wished" on the day
-(`DetailScreen.kt:440`). An anniversary, a friend's date or a group event is not something you log,
+(`DetailScreen.kt:442`). An anniversary, a friend's date or a group event is not something you log,
 so those have no button.
 
 A press does not bring the app forward. Each button is a broadcast to `ReminderReceiver`
@@ -2092,7 +2093,7 @@ field inside it is the real, focusable target, `HomeScreen.kt:447`.) State goes 
 for the theme and mode buttons (`PickerButton()`, `ListSheets.kt:136-149`), on Material's
 `FilterChip` for chips (`ChoiceChip()`, `SheetCore.kt:298`), on `toggleable` with
 `Role.Switch` for the switch rows (smaller home and quiet mode, `SwitchRow()`,
-`SettingsScreen.kt:433-448`; pause, `DetailScreen.kt:505`; group members), and with
+`SettingsScreen.kt:433-448`; pause, `DetailScreen.kt:507`; group members), and with
 `Role.Checkbox` for the contacts-import checklist rows (`ContactsImportSheet.kt:101`). In every
 switch row the whole row is the toggle and the painted `Switch` takes no input of its own
 (`onCheckedChange = null`) and no name of its own, so there is one target per row and its text
@@ -2188,7 +2189,7 @@ height, so larger text makes layouts taller rather than clipping; the tiers were
 label still fits at 130%; a control drawn at a tier takes the tier as its minimum height, not a
 fixed one (the inline date field, `DateField()`, `SheetCore.kt:340`). A word never breaks across
 lines. Controls that share a row by weight (Log today and Earlier…, Message, Plan something and
-Share, the three log-date picks, `FriendSheets.kt:251`, and the cadence sheet's days, months and
+Share, the three log-date picks, `FriendSheets.kt:258`, and the cadence sheet's days, months and
 years, `FriendSheets.kt:82`) sit in a `WordSafeRow()` (`WordSafeRow.kt:16`), which stacks them
 full width once any one's longest word would not fit its share; Earlier… has 12 dp sides rather
 than Material's 24, so at 130% it still sits beside Log today. A Settings row's value takes at
@@ -2231,10 +2232,10 @@ nor the long press fires. Any future gesture on this list must be built on Compo
 detectors, which respect consumption the same way, and not on raw pointer events that ignore it.
 
 The long press is a shortcut, not the only way: the detail screen's "Earlier…" button
-(`LogActions()`, `DetailScreen.kt:350-367`) opens the same sheet, so a keyboard or switch user
-can back-date too. The sheet (`LogDateSheet()`, `FriendSheets.kt:232`) leads with one-tap picks —
+(`LogActions()`, `DetailScreen.kt:351-368`) opens the same sheet, so a keyboard or switch user
+can back-date too. The sheet (`LogDateSheet()`, `FriendSheets.kt:239`) leads with one-tap picks —
 yesterday, two days ago, and the Saturday of the last weekend that is over (`logDatePicks()`,
-`FriendSheets.kt:212`) — above the date field for anything else.
+`FriendSheets.kt:219`) — above the date field for anything else.
 
 **Leaving the add form keeps what was typed.** Cancel and the back button (`BackHandler`,
 `AddScreen.kt:131`) go through `leave()` (`AddForm.kt:153-156`): an untouched form is simply
@@ -3151,7 +3152,7 @@ Roadmap phase P3 (`docs/roadmap-2026-12-11.md`): what the app knows about a pers
 
 ### O-R47 · Facts
 
-**Rule:** A person carries a list of facts, each a label and a text ("Allergies", "Peanuts"), with the day it was last written. It is a growing list, not a form: the person page shows a "Facts" card with one row per fact in the order they were added, each headed by its label and the day it was last written ("Pets · 14 Dec", with the year once it is not this year), and one "Add a fact" row (with no facts yet, "Add what you know: job, pets, allergies…"). The fact sheet offers the labels below as one-tap chips, and any other label can be typed; a blank label saves as "Note", and a fact with no text is not saved. Tapping a fact opens the same sheet to edit it in place, which moves its day to today. Removing one acts at once with Undo (R15), and Undo puts it back in its old place. Job, company and where someone lives are facts like any other.
+**Rule:** A person carries a list of facts, each a label and a text ("Allergies", "Peanuts"), with the day it was last written. It is a growing list, not a form: the person page shows a "Facts" card with one row per fact in the order they were added, each headed by its label and the day it was last written ("Pets · 14 Dec", with the year once it is not this year), and one "Add a fact" row (with no facts yet, "Add what you know: job, pets, allergies…"). The fact sheet offers the labels below as one-tap chips, and any other label can be typed; a blank label saves as "Note", and a fact with no text is not saved. Tapping a fact opens the same sheet to edit it in place, which moves its day to today; emptying its text there turns "Save" into "Remove fact". Removing one, from the sheet or the row's remove button (named "Remove <label>: <text>", so two facts with one label are told apart), acts at once with Undo (R15), and Undo puts it back in its old place. Job, company and where someone lives are facts like any other.
 
 **Values:**
 
@@ -3164,15 +3165,15 @@ Roadmap phase P3 (`docs/roadmap-2026-12-11.md`): what the app knows about a pers
 
 **Why:** The owner chose a free list over fixed fields (2026-12-14). The survey found that personal CRMs that open on a form to fill go unused, and that records go stale; the day each fact was written lets an old one read as old. `facts` is written even when empty because a save keeps the fields its copy leaves out (`mergeOver()`, `Records.kt:81-82`), so a list left out while empty would bring the last removed fact back.
 
-**Evidence:** `Fact` (`Models.kt:65`) and `Friend.facts` (`Models.kt:101`); `FACT_LABELS` (`Facts.kt:6`), `FACT_NO_LABEL` (`Facts.kt:9`), `withFact()` (`Facts.kt:15`), `withFactEdited()` (`Facts.kt:25`); the merge the app runs on a conflict, `mergeFriendLogsJson()` (`Conflicts.kt:75`), and the same rule on the model (`Merge.kt:22`), with `logsDifferJson()` (`Conflicts.kt:93`) and `logsDiffer()` (`Merge.kt:39`); the backup check (`Validate.kt:83-84`, `Validate.kt:100`); `addFact()` (`DetailActions.kt:62`), `editFact()` (`DetailActions.kt:71`), `removeFact()` (`DetailActions.kt:84`); `FactsCard()` (`DetailScreen.kt:399`) with `factHeading()` (`DetailFormat.kt:47`) and `FactSheet()` (`FriendSheets.kt:161`).
+**Evidence:** `Fact` (`Models.kt:65`) and `Friend.facts` (`Models.kt:101`); `FACT_LABELS` (`Facts.kt:6`), `FACT_NO_LABEL` (`Facts.kt:9`), `withFact()` (`Facts.kt:15`), `withFactEdited()` (`Facts.kt:25`); the merge the app runs on a conflict, `mergeFriendLogsJson()` (`Conflicts.kt:75`), and the same rule on the model (`Merge.kt:22`), with `logsDifferJson()` (`Conflicts.kt:93`) and `logsDiffer()` (`Merge.kt:39`); the backup check (`Validate.kt:83-84`, `Validate.kt:100`); `addFact()` (`DetailActions.kt:62`), `editFact()` (`DetailActions.kt:71`), `removeFact()` (`DetailActions.kt:84`); `FactsCard()` (`DetailScreen.kt:400`) with `factHeading()` (`DetailFormat.kt:47`) and `FactSheet()` (`FriendSheets.kt:163`).
 
-**Acceptance:** `FactsTest` passes all eight tests; `StorageTest` passes `conflictAFriendKeepsTheLosersFactsAndAFactEditedLaterOnTheLosingPhone` and `conflictAnOlderCopyWhoseOnlyNewsIsAFactRewordingStillGetsWritten`; `DetailScreenTest` passes `aFactIsAddedWithASuggestedLabelAndUndoes`, `aFactWithoutTextIsNotSaved`, `tappingAFactEditsItInPlaceAndUndoPutsTheOldWordingBack`, `aFactRowIsOneTalkBackStopThatSaysItsDayLabelAndText`, `removingTheOnlyFactSticksOnDisk` and `removingAFactActsAtOnceAndUndoPutsItBackInItsPlace`.
+**Acceptance:** `FactsTest` passes all eight tests; `StorageTest` passes `conflictAFriendKeepsTheLosersFactsAndAFactEditedLaterOnTheLosingPhone` and `conflictAnOlderCopyWhoseOnlyNewsIsAFactRewordingStillGetsWritten`; `DetailScreenTest` passes `aFactIsAddedWithASuggestedLabelAndUndoes`, `aFactWithoutTextIsNotSaved`, `tappingAFactEditsItInPlaceAndUndoPutsTheOldWordingBack`, `aFactRowIsOneTalkBackStopThatSaysItsDayLabelAndText`, `twoFactsWithOneLabelHaveRemoveButtonsTalkBackCanTellApart`, `emptyingAFactsTextOffersRemoveAndUndoBringsItBack`, `removingTheOnlyFactSticksOnDisk` and `removingAFactActsAtOnceAndUndoPutsItBackInItsPlace`; `HomeModelTest` passes `searchFindsWhoAFactIsAbout`.
 
 **Since:** 2026-12-14 · owner · own words
 
 ### O-R48 · Timeline
 
-**Rule:** The person page shows one timeline, newest first, in place of separate reach-out and note lists. It is read from the lists the record already holds, and nothing new is stored: reach-outs, notes, and one-off dates whose day has passed (a move, a new job). Yearly dates, and one-off dates from today on, stay in the dates card; a one-off leaves that card for the timeline the day after it. Two rows of chips narrow it, by kind ("Show") and by range ("When", R04), both starting at their widest; each row is labelled and is its own group for TalkBack. The newest 20 entries show, then "Show N earlier" shows the rest. Each kind keeps its controls: a reach-out its kind ("How?") and remove, a past date its remove; "Add note" sits beside the heading.
+**Rule:** The person page shows one timeline, newest first, in place of separate reach-out and note lists. It is read from the lists the record already holds, and nothing new is stored: reach-outs, notes, and one-off dates whose day has passed (a move, a new job). Yearly dates, and one-off dates from today on, stay in the dates card; a one-off leaves that card for the timeline the day after it. Two rows of chips narrow it, by kind ("Show") and by range ("When", R04), both starting at their widest; each row is labelled and is its own group for TalkBack. The newest 20 entries show, then "Show N earlier" shows the rest. Each kind keeps its controls: a reach-out its kind ("How?") and remove, a past date its remove ("Remove <label> on <day>"); "Add note" sits beside the heading. An empty timeline names what emptied it: "Nothing logged yet." when there is nothing at all, else the kind ("No notes yet."), the kind and the range ("No notes in this range yet."), or the range ("Nothing here in this range yet.").
 
 **Values:**
 
@@ -3188,9 +3189,9 @@ Roadmap phase P3 (`docs/roadmap-2026-12-11.md`): what the app knows about a pers
 
 **Why:** The owner chose a timeline merged on screen over one stored entry list (2026-12-14): nothing is migrated, and forgetmenot backups keep importing as they are. Gift ideas stay in their own card: they are a list of ideas, not things that happened.
 
-**Evidence:** `TIMELINE_SHOWN` (`DetailFormat.kt:31`), `TimeRange` (`DetailFormat.kt:34`), `TimelineKind` (`DetailFormat.kt:37`), `TimelineEntry` (`DetailFormat.kt:57`), `timelineOf()` (`DetailFormat.kt:72`) and `isPastEvent()` (`DetailFormat.kt:102`); `TimelineCard()` (`DetailScreen.kt:538`) and `ReachOutRow()` (`DetailScreen.kt:587`); the dates card leaving past one-offs out (`DetailScreen.kt:426`).
+**Evidence:** `TIMELINE_SHOWN` (`DetailFormat.kt:31`), `TimeRange` (`DetailFormat.kt:34`), `TimelineKind` (`DetailFormat.kt:37`), `TimelineEntry` (`DetailFormat.kt:76`), `timelineOf()` (`DetailFormat.kt:91`) and `isPastEvent()` (`DetailFormat.kt:121`); `TimelineCard()` (`DetailScreen.kt:540`) and `ReachOutRow()` (`DetailScreen.kt:591`); the dates card leaving past one-offs out (`DetailScreen.kt:428`).
 
-**Acceptance:** `DetailFormatTest` passes `theTimelineMergesReachOutsNotesAndPastOneOffsNewestFirst`, `theTimelineNarrowsByKindAndByRange` and `aOneOffIsPastOnlyFromTheDayAfter`; `DetailScreenTest` passes `timelineNewestFirstCappedAtTwentyWithKindsAndHow`, `theTimelineMergesKindsAndTheKindChipsNarrowIt`, `theKindAndRangeChipsAreTwoLabelledGroups` and `anEmptyTimelineSaysNothingIsLogged`.
+**Acceptance:** `DetailFormatTest` passes `theTimelineMergesReachOutsNotesAndPastOneOffsNewestFirst`, `theTimelineNarrowsByKindAndByRange` and `aOneOffIsPastOnlyFromTheDayAfter`; `DetailScreenTest` passes `timelineNewestFirstCappedAtTwentyWithKindsAndHow`, `theTimelineMergesKindsAndTheKindChipsNarrowIt`, `theKindAndRangeChipsAreTwoLabelledGroups`, `anEmptyTimelineSaysNothingIsLogged` and `anEmptyTimelineNamesTheChipThatEmptiedIt`.
 
 **Since:** 2026-12-14 · owner · own words
 

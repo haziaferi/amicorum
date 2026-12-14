@@ -87,6 +87,18 @@ class HomeModelTest {
         assertEquals(HomeContent.NoMatch("Quentin "), buildHome(people, tags, "Quentin ", false, false, NOW))
     }
 
+    @Test fun searchFindsWhoAFactIsAbout() {
+        val people = listOf(
+            friend("a", "Ana", 3).copy(facts = listOf(com.hazia.amicorum.domain.Fact("f1", "Allergies", "Peanuts. Carries an EpiPen"))),
+            friend("b", "Bo", 3).copy(facts = listOf(com.hazia.amicorum.domain.Fact("f2", "Job", "Pâtissier"))),
+            friend("x", "Xavier", 3),
+        )
+        val names = { q: String -> full(people, q, noTags).sections.flatMap { it.rows }.map { it.friend.name } }
+        assertEquals(listOf("Ana"), names("peanut"))
+        assertEquals(listOf("Ana"), names("allergies"))
+        assertEquals(listOf("Bo"), names("patissier"))
+    }
+
     @Test fun nobodyAtAllIsTheEmptyState() {
         assertEquals(HomeContent.Empty, buildHome(emptyList(), noTags, "", false, false, NOW))
         assertEquals(HomeContent.Empty, buildHome(emptyList(), noTags, "x", true, false, NOW))
