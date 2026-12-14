@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -55,7 +56,6 @@ import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.domain.CONTACT_KINDS
 import com.hazia.amicorum.domain.Contact
 import com.hazia.amicorum.domain.Friend
-import com.hazia.amicorum.domain.FACT_NO_LABEL
 import com.hazia.amicorum.domain.factsOf
 import com.hazia.amicorum.domain.cadenceLabel
 import com.hazia.amicorum.domain.cadenceOf
@@ -192,7 +192,7 @@ fun DetailScreen(
                 }
             }
 
-            FactsCard(f, onAdd = { sheet = Sheet.FACT_ADD }, onEdit = { sheet = Sheet.FACT_EDIT + it }, onRemove = { removeFact(records, f.id, it) })
+            FactsCard(f, at, onAdd ={ sheet = Sheet.FACT_ADD }, onEdit = { sheet = Sheet.FACT_EDIT + it }, onRemove = { removeFact(records, f.id, it) })
 
             DatesCard(f, at, onWished = { logToday(records, f.id, now = now().toInstant()) }, onRemove = { removeDate(records, f.id, it) }, onAdd = { sheet = Sheet.ADD_DATE })
 
@@ -230,15 +230,19 @@ fun DetailScreen(
                 SectionLabel("Timeline", Modifier.weight(1f))
                 SupportIconButton(AppIcon.PLUS, "Add note", { sheet = Sheet.NOTE }, iconSize = 18.dp)
             }
+            // Two choices, each labelled and grouped: at large text both rows wrap, and unlabelled
+            // they read as one block of seven chips with two selected.
+            Muted(TIMELINE_KIND_LABEL, Modifier.padding(start = 4.dp, bottom = 4.dp))
             FlowRow(
-                Modifier.padding(bottom = 8.dp),
+                Modifier.padding(bottom = 10.dp).selectableGroup().testTag(DetailTags.KIND_CHIPS),
                 horizontalArrangement = Arrangement.spacedBy(AppTheme.sizes.chipGap),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (k in TimelineKind.entries) ChoiceChip(k.label, kind == k, onClick = { kind = k }, pickOne = true)
             }
+            Muted(TIMELINE_RANGE_LABEL, Modifier.padding(start = 4.dp, bottom = 4.dp))
             FlowRow(
-                Modifier.padding(bottom = 10.dp),
+                Modifier.padding(bottom = 10.dp).selectableGroup().testTag(DetailTags.RANGE_CHIPS),
                 horizontalArrangement = Arrangement.spacedBy(AppTheme.sizes.chipGap),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -392,15 +396,16 @@ private fun QuickAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 
 /** What is known about the person, label over text, in the order added; tap to edit; Add a fact. */
 @Composable
-private fun FactsCard(f: Friend, onAdd: () -> Unit, onEdit: (String) -> Unit, onRemove: (String) -> Unit) {
+private fun FactsCard(f: Friend, at: ZonedDateTime, onAdd: () -> Unit, onEdit: (String) -> Unit, onRemove: (String) -> Unit) {
     val facts = factsOf(f)
     DetailCard {
         for (fact in facts) {
-            // A label lost on the way in (a broken backup) reads as a note rather than a blank line.
-            val label = fact.label.ifBlank { FACT_NO_LABEL }
+            val label = factLabel(fact)
+            // The row's click merges the label and text into one TalkBack stop; a merge of their
+            // own on the column would keep them out of it and leave the row an unnamed button.
             CardRow(Modifier.testTag(DetailTags.FACT_ROW), onClick = { onEdit(fact.id) }) {
-                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
-                    Muted(label)
+                Column(Modifier.weight(1f)) {
+                    Muted(factHeading(fact, at))
                     Text(fact.text, style = MaterialTheme.typography.bodyMedium)
                 }
                 SupportIconButton(AppIcon.X, "Remove $label", { onRemove(fact.id) }, iconSize = 14.dp)

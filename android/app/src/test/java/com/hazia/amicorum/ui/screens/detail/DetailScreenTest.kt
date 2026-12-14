@@ -465,6 +465,22 @@ class DetailScreenTest {
         assertEquals(emptyList<String>(), texts(DetailTags.EVENT_LABEL))
     }
 
+    @Test fun theKindAndRangeChipsAreTwoLabelledGroups() {
+        seed(ana)
+        show()
+        compose.onNodeWithText(TIMELINE_KIND_LABEL).assertExists()
+        compose.onNodeWithText(TIMELINE_RANGE_LABEL).assertExists()
+        for ((tag, chips) in listOf(
+            DetailTags.KIND_CHIPS to TimelineKind.entries.map { it.label },
+            DetailTags.RANGE_CHIPS to TimeRange.entries.map { it.label },
+        )) {
+            compose.onNodeWithTag(tag).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
+            val inGroup = compose.onAllNodes(androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(tag)) and hasText("", substring = true))
+                .fetchSemanticsNodes().flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.map { it.text }
+            assertEquals(tag, chips, inGroup)
+        }
+    }
+
     @Test fun anEmptyTimelineSaysNothingIsLogged() {
         seed(ana)
         show()
@@ -517,6 +533,18 @@ class DetailScreenTest {
         assertEquals("2026-10-19", friend().facts[0].learned)
         compose.runOnIdle { tapUndo() }
         assertEquals(listOf("Baker", "A cat, Miso"), friend().facts.map { it.text })
+    }
+
+    @Test fun aFactRowIsOneTalkBackStopThatSaysItsDayLabelAndText() {
+        seed(ana.copy(facts = listOf(com.hazia.amicorum.domain.Fact("f1", "Job", "Baker", "2025-03-02"))))
+        show()
+        // A fact from an earlier year shows its year ("2 Mar 2025", in the locale's order).
+        val day = shortDate("2025-03-02T12:00:00", now)
+        assertTrue(day, day.contains("2025"))
+        val row = compose.onNodeWithTag(DetailTags.FACT_ROW).fetchSemanticsNode()
+        val said = row.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
+        assertEquals(listOf("Job · $day", "Baker"), said)
+        assertTrue("the row itself is what TalkBack activates", row.config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick))
     }
 
     @Test fun removingTheOnlyFactSticksOnDisk() {

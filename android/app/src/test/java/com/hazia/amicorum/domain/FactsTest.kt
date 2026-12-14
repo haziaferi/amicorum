@@ -54,6 +54,17 @@ class FactsTest {
         assertFalse(logsDiffer(mergeFriendLogs(winner, winner), winner))
     }
 
+    @Test fun aFactRewordedLaterOnTheLosingPhoneKeepsTheNewerWording() {
+        val winner = ana.copy(facts = listOf(Fact("f1", "Job", "Baker", "2026-11-01")))
+        val other = ana.copy(facts = listOf(Fact("f1", "Job", "Head baker", "2026-12-10")))
+        val m = mergeFriendLogs(winner, other)
+        assertEquals(listOf("Head baker"), m.facts.map { it.text })
+        assertTrue(logsDiffer(m, winner))
+        // On the same day, the winner's wording stays.
+        val sameDay = mergeFriendLogs(winner, ana.copy(facts = listOf(Fact("f1", "Job", "Chef", "2026-11-01"))))
+        assertEquals(listOf("Baker"), sameDay.facts.map { it.text })
+    }
+
     @Test fun aBackupDropsBrokenFactsAndKeepsTheRest() {
         val rec = """{"id":"ana","name":"Ana","facts":[""" +
             """{"id":"f1","label":"Job","text":"Baker","learned":"2026-12-14"},""" +

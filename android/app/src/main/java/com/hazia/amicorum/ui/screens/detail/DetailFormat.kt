@@ -4,6 +4,8 @@ import android.text.format.DateFormat
 import com.hazia.amicorum.domain.CADENCE_PRESETS
 import com.hazia.amicorum.domain.CONTACT_KINDS
 import com.hazia.amicorum.domain.Contact
+import com.hazia.amicorum.domain.FACT_NO_LABEL
+import com.hazia.amicorum.domain.Fact
 import com.hazia.amicorum.domain.cadenceOf
 import com.hazia.amicorum.domain.isPaused
 import com.hazia.amicorum.domain.plural
@@ -33,6 +35,23 @@ enum class TimeRange(val label: String) { MONTH("This month"), YEAR("This year")
 
 /** The timeline's kind chips; everything by default. */
 enum class TimelineKind(val label: String) { ALL("Everything"), REACH_OUTS("Reach-outs"), NOTES("Notes"), EVENTS("Events") }
+
+/** A fact's label; one lost on the way in (a broken backup) reads as a note, not a blank line. */
+fun factLabel(fact: Fact): String = fact.label.ifBlank { FACT_NO_LABEL }
+
+/**
+ * "Pets · 14 Dec": the label and the day the fact was last written, so an old one reads as old.
+ * The day is read at local noon, as a past date is on the timeline: a bare date parses as UTC
+ * midnight, which west of UTC is the evening before.
+ */
+fun factHeading(fact: Fact, now: ZonedDateTime): String {
+    val day = fact.learned?.let { shortDate("${it}T12:00:00", now) }.orEmpty()
+    return if (day.isEmpty()) factLabel(fact) else "${factLabel(fact)} · $day"
+}
+
+/** The labels over the two chip rows, so the two choices read as two. */
+const val TIMELINE_KIND_LABEL = "Show"
+const val TIMELINE_RANGE_LABEL = "When"
 
 /** One row of a person's timeline, with the moment it sorts by (null sorts last). */
 sealed interface TimelineEntry {
@@ -136,7 +155,8 @@ fun birthdayIsToday(birthday: String?, today: LocalDate): Boolean {
 
 /**
  * The friend's own dates, soonest first, each with the day it shows: a yearly one its next
- * occurrence, a one-off its own day even once passed. A malformed date sorts last with null.
+ * occurrence, a one-off its own day. A malformed date sorts last with null. The dates card
+ * leaves out one-offs already past, which the timeline shows (isPastEvent()).
  */
 fun sortedDates(f: Friend, now: ZonedDateTime): List<Pair<FriendDate, ZonedDateTime?>> =
     f.dates.map { d ->
@@ -170,5 +190,7 @@ object DetailTags {
     const val EVENT_LABEL = "detail-event-label"
     const val FACT_ROW = "detail-fact-row"
     const val TIMELINE_MORE = "detail-timeline-more"
+    const val KIND_CHIPS = "detail-kind-chips"
+    const val RANGE_CHIPS = "detail-range-chips"
     const val INTEGRATIONS = "detail-integrations"
 }
