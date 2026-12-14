@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -53,12 +55,33 @@ class ReminderScheduler(
         if (r.store.writesBlocked) return
         // As the JS: without the notification grant the pass returns before cancelling anything.
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-        val plan = try {
-            if (!r.store.hasGrant) emptyList() else planReminders(r.getSettings(), r.listFriends(), r.listGroups(), clock())
+        val now = clock()
+        val (plan, missed) = try {
+            if (!r.store.hasGrant) emptyList<Reminder>() to emptyList()
+            else {
+                val settings = r.getSettings()
+                val friends = r.listFriends()
+                val groups = r.listGroups()
+                planReminders(settings, friends, groups, now) to missedToday(settings, friends, groups, now)
+            }
         } catch (e: Exception) {
             return fail(e)
         }
-        executor.execute { apply(plan) }
+        executor.execute { apply(plan, missed) }
+    }
+
+    /**
+     * What fell due earlier today and is still due, by the records as they are now. The plan
+     * starts from now, so a rebuild after 09:00 holds tomorrow's or next year's occurrence; were
+     * the old alarm cancelled before it fired (an inexact alarm runs late, and opening the app at
+     * 09:20 rebuilds), today's nudge would never come. Planned from midnight instead, a friend
+     * logged since, an archived one, or quiet mode drops out on its own.
+     */
+    private fun missedToday(settings: com.hazia.amicorum.domain.Settings, friends: List<com.hazia.amicorum.domain.Friend>,
+                            groups: List<com.hazia.amicorum.domain.Group>, now: ZonedDateTime): List<Reminder> {
+        val midnight = now.toLocalDate().atStartOfDay(now.zone)
+        val nowMs = now.toInstant().toEpochMilli()
+        return planReminders(settings, friends, groups, midnight).filter { it.atMs <= nowMs }
     }
 
     /**
@@ -75,12 +98,18 @@ class ReminderScheduler(
         emptyList()
     }
 
-    @Synchronized private fun apply(plan: List<Reminder>) {
+    @Synchronized private fun apply(plan: List<Reminder>, missed: List<Reminder> = emptyList()) {
         try {
             for (old in currentPlan()) cancel(old.id)
+            val zone = clock().zone
+            // Due earlier today and never shown: shown now, late rather than never.
+            for (r in missed) if (!wasDelivered(context, r, zone)) {
+                ReminderNotifications.post(context, r)
+                markDelivered(context, r, zone)
+            }
             // A rebuild within the 60 s of slack after 09:00 still plans today's occurrence; once
             // it has been shown, arming it again would fire it a second time at once.
-            for (r in plan) if (!wasDelivered(context, r)) arm(r)
+            for (r in plan) if (!wasDelivered(context, r, zone)) arm(r)
             armHeartbeat()
             prefs.edit().putString(KEY_PLAN, PlanJson.encodeToString(PlanSerializer, plan)).apply()
         } catch (e: Exception) {
@@ -99,11 +128,11 @@ class ReminderScheduler(
         val nowMs = now.toInstant().toEpochMilli()
         try {
             for (r in currentPlan()) {
-                if (wasDelivered(context, r)) continue
+                if (wasDelivered(context, r, now.zone)) continue
                 if (r.atMs > nowMs) arm(r)
                 else if (ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(r.atMs), now.zone).toLocalDate() == now.toLocalDate()) {
                     ReminderNotifications.post(context, r)
-                    markDelivered(context, r)
+                    markDelivered(context, r, now.zone)
                 }
             }
             armHeartbeat()
@@ -169,21 +198,29 @@ class ReminderScheduler(
         private const val KEY_DELIVERED = "delivered"
         private const val HEARTBEAT_HOUR = 3
         private const val HEARTBEAT_MINUTE = 30
-        private const val DELIVERED_KEPT_MS = 2 * 86_400_000L
+        private const val DELIVERED_KEPT_DAYS = 2L
 
-        private fun deliveredKey(r: Reminder) = "${r.id}@${r.atMs}"
+        /**
+         * By id and local day, not instant: after a flight, 09:00 here is another instant than the
+         * 09:00 at home the nudge was shown at, and the same birthday must not come twice.
+         */
+        private fun deliveredKey(r: Reminder, zone: ZoneId) =
+            "${r.id}@${java.time.Instant.ofEpochMilli(r.atMs).atZone(zone).toLocalDate()}"
 
-        /** Reminders already shown, by id and due time, so no rebuild or boot shows one twice. */
-        internal fun wasDelivered(context: Context, r: Reminder): Boolean =
+        /** Reminders already shown, by id and day, so no rebuild or boot shows one twice. */
+        internal fun wasDelivered(context: Context, r: Reminder, zone: ZoneId = ZoneId.systemDefault()): Boolean =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_DELIVERED, null)
-                ?.contains(deliveredKey(r)) == true
+                ?.contains(deliveredKey(r, zone)) == true
 
-        @Synchronized internal fun markDelivered(context: Context, r: Reminder) {
+        @Synchronized internal fun markDelivered(context: Context, r: Reminder, zone: ZoneId = ZoneId.systemDefault()) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val day = java.time.Instant.ofEpochMilli(r.atMs).atZone(zone).toLocalDate()
+            // A key of the earlier form (id@millis) or two days old goes.
             val kept = prefs.getStringSet(KEY_DELIVERED, emptySet()).orEmpty().filterTo(HashSet()) {
-                (it.substringAfter('@').toLongOrNull() ?: 0L) > r.atMs - DELIVERED_KEPT_MS
+                val d = runCatching { LocalDate.parse(it.substringAfter('@')) }.getOrNull()
+                d != null && !d.isBefore(day.minusDays(DELIVERED_KEPT_DAYS))
             }
-            kept += deliveredKey(r)
+            kept += deliveredKey(r, zone)
             prefs.edit().putStringSet(KEY_DELIVERED, kept).commit()
         }
 

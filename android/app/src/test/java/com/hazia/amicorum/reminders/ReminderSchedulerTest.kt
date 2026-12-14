@@ -177,6 +177,63 @@ class ReminderSchedulerTest {
         assertEquals(plan.size - 1, alarms.size)
     }
 
+    // An inexact 09:00 alarm that has not run by the time the app is opened at 09:20: the
+    // rebuild cancels it and plans next year's, so today's nudge has to be shown now.
+    @Test fun aRebuildAfterNineShowsTodaysNudgeThatHadNotFiredYet() {
+        var clockNow = ZonedDateTime.of(2027, 3, 14, 8, 0, 0, 0, zone)
+        scheduler = ReminderScheduler(context, { records }, executor = { it.run() }, clock = { clockNow })
+        records.effects = CombinedEffects(scheduler)
+        records.saveFriend(ana()) // paused for check-ins; her birthday is 14 March
+        assertEquals(ZonedDateTime.of(2027, 3, 14, 9, 0, 0, 0, zone).toInstant().toEpochMilli(), scheduler.currentPlan().single().atMs)
+        assertEquals(0, notifications.allNotifications.size)
+
+        clockNow = ZonedDateTime.of(2027, 3, 14, 9, 20, 0, 0, zone)
+        records.rescheduleReminders()
+        assertEquals("🎂 Ana’s birthday", notifications.allNotifications.single().extras.getString("android.title"))
+        assertEquals(2028, java.time.Instant.ofEpochMilli(scheduler.currentPlan().single().atMs).atZone(zone).year)
+        // Once shown, a later rebuild that day does not show it again.
+        clockNow = ZonedDateTime.of(2027, 3, 14, 15, 0, 0, 0, zone)
+        records.rescheduleReminders()
+        assertEquals(1, notifications.allNotifications.size)
+    }
+
+    @Test fun aNudgeThatFiredIsNotShownAgainByALaterRebuildOrAfterAFlight() {
+        var clockNow = ZonedDateTime.of(2027, 3, 14, 8, 0, 0, 0, zone)
+        scheduler = ReminderScheduler(context, { records }, executor = { it.run() }, clock = { clockNow })
+        records.effects = CombinedEffects(scheduler)
+        records.saveFriend(ana())
+        val r = scheduler.currentPlan().single()
+        com.hazia.amicorum.reminders.ReminderNotifications.post(context, r)
+        ReminderScheduler.markDelivered(context, r, zone) // as the fired alarm does
+        // Read and swiped away, so a second post would show (the same id only replaces it).
+        context.getSystemService(NotificationManager::class.java).cancelAll()
+        clockNow = ZonedDateTime.of(2027, 3, 14, 11, 0, 0, 0, zone)
+        records.rescheduleReminders()
+        assertEquals(0, notifications.allNotifications.size)
+        // Flown to New York: 09:00 there is another instant, but the same day's birthday.
+        val ny = ZoneId.of("America/New_York")
+        clockNow = ZonedDateTime.of(2027, 3, 14, 10, 0, 0, 0, ny)
+        records.rescheduleReminders()
+        assertEquals(0, notifications.allNotifications.size)
+    }
+
+    @Test fun aCheckInAnsweredSinceItWasDueIsNotShownLate() {
+        val due = ZonedDateTime.of(2026, 10, 18, 9, 0, 0, 0, zone)
+        // Last logged 30 days before the due day; a cadence of 30 adds a spread of 0-3 days fixed
+        // by the id, so take an id whose spread is 0 and lands the nudge on the 18th.
+        val f = (0..50).map { Friend(id = "g$it", name = "Cy", cadenceDays = 30, createdAt = created,
+            contacts = listOf(com.hazia.amicorum.domain.Contact("c$it", due.minusDays(30).toInstant().toString()))) }
+            .first { com.hazia.amicorum.domain.nextCheckIn(it, due.minusHours(1)) == due }
+        var clockNow = due.minusHours(1)
+        scheduler = ReminderScheduler(context, { records }, executor = { it.run() }, clock = { clockNow })
+        records.effects = CombinedEffects(scheduler)
+        records.saveFriend(f)
+        // At 09:30 the user logs a reach-out first, then the rebuild runs: nothing to show late.
+        clockNow = due.plusMinutes(30)
+        records.saveFriend(f.copy(contacts = listOf(com.hazia.amicorum.domain.Contact("now", clockNow.toInstant().toString())) + f.contacts))
+        assertEquals(0, notifications.allNotifications.size)
+    }
+
     @Test fun aFiredAlarmPostsTheNudgeWithItsButtonsOnTheRemindersChannel() {
         records.saveFriend(bo())
         val alarm = alarms.single()

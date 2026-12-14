@@ -321,6 +321,22 @@ class DetailScreenTest {
         assertEquals(1, env.reschedules)
     }
 
+    @Test fun noNudgeIsPromisedInQuietModeOrForAnArchivedFriend() {
+        val f = ana.copy(cadenceDays = 30, contacts = listOf(Contact("c1", "2026-10-10T10:00:00.000Z")))
+        records.saveSettings(records.getSettings().copy(quietMode = true))
+        seed(f)
+        show()
+        compose.onNodeWithTag(DetailTags.CADENCE_ROW).assertTextEqualsContains("1 month")
+        compose.onAllNodesWithText("Next nudge around", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun anArchivedFriendIsPromisedNoNudge() {
+        seed(ana.copy(cadenceDays = 30, archived = true, contacts = listOf(Contact("c1", "2026-10-10T10:00:00.000Z"))))
+        show(allowArchived = true) // as opened from a group member; otherwise the page leaves
+        compose.onNodeWithTag(DetailTags.CADENCE_ROW).assertTextEqualsContains("1 month")
+        compose.onAllNodesWithText("Next nudge around", substring = true).assertCountEquals(0)
+    }
+
     @Test fun pauseSwitchTogglesFromTheWholeRowAndHidesPauseUntilAndNextNudge() {
         seed(ana.copy(contacts = listOf(Contact("c1", "2026-10-10T10:00:00.000Z"))))
         show()

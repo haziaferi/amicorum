@@ -257,8 +257,15 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
     val noVault = remember { kotlinx.coroutines.flow.MutableStateFlow<VaultState>(VaultState.NoFolder) }
     val vaultState by (deps.vault?.state ?: noVault).collectAsStateWithLifecycle()
     var vaultOpen by rememberSaveable { mutableStateOf(true) }
-    // A new state (a folder picked in Settings, a refresh) shows the steps again.
-    LaunchedEffect(vaultState) { if (vaultState.needsOwner()) vaultOpen = true }
+    // A new state (a folder picked in Settings, a refresh) shows the steps again. Home leaves the
+    // composition under every other screen and under the app lock, and the effect runs again on
+    // the way back: keyed on the state last shown, the sheet set aside stays aside until the
+    // state itself changes (D-R40: home's banner brings it back).
+    var vaultShownFor by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(vaultState) {
+        val key = vaultState.toString()
+        if (vaultState.needsOwner() && key != vaultShownFor) { vaultOpen = true; vaultShownFor = key }
+    }
     val vaultShowing = vaultOpen && vaultState.needsOwner() && deps.vault != null
     SecureWhile(vaultShowing)
     // Another vault's files in the folder (SPEC D-R44), looked for on each unlock and resume.

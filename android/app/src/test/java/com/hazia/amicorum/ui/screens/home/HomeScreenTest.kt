@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -107,6 +109,40 @@ class HomeScreenTest {
         compose.waitForIdle()
         homeVisible = true
         compose.waitForIdle()
+    }
+
+    @get:Rule val tmp = org.junit.rules.TemporaryFolder()
+
+    // D-R40: the steps set aside stay aside when home comes back from another screen (the nav
+    // host keeps home's saved state, as the holder here does); the banner brings them back.
+    @Test fun aVaultSheetSetAsideStaysAsideWhenHomeComesBack() {
+        val disk = com.hazia.amicorum.data.FakeFolder()
+        val folder = com.hazia.amicorum.data.crypto.VaultFolder(disk)
+        val recs = com.hazia.amicorum.data.Records(com.hazia.amicorum.data.CachedStore(folder))
+        val vault = com.hazia.amicorum.data.VaultSession(folder,
+            com.hazia.amicorum.data.crypto.KeyVault(disk, com.hazia.amicorum.data.crypto.DeviceKeyFile(tmp.newFolder().resolve("k.json"),
+                com.hazia.amicorum.data.crypto.FakeDeviceWrap())) { com.hazia.amicorum.data.crypto.testKdf() },
+            recs, kotlinx.coroutines.Dispatchers.Unconfined)
+        runBlocking { vault.refresh() }
+        val d = HomeDeps(recs, env.session, platform, pickFolder = ActivityResultContracts.OpenDocumentTree(),
+            adoptPick = {}, folderGranted = { true }, now = { NOW }, vault = vault)
+        compose.setThemed {
+            val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+            if (homeVisible) holder.SaveableStateProvider("home") { HomeScreen(d, nav) }
+        }
+        compose.settle()
+        compose.onNodeWithTag("vault-first-device").assertExists()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.settle()
+        compose.onAllNodesWithTag("vault-first-device").assertCountEquals(0)
+        compose.onNodeWithTag("vault-banner").assertExists()
+
+        rebuildHome()
+        compose.settle()
+        compose.onAllNodesWithTag("vault-first-device").assertCountEquals(0)
+        compose.onNodeWithTag("vault-banner").performClick()
+        compose.settle()
+        compose.onNodeWithTag("vault-first-device").assertExists()
     }
 
     private fun seedThree() {

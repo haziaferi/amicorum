@@ -77,9 +77,17 @@ class Records(
     private fun <T> encode(serializer: KSerializer<T>, value: T): JsonObject =
         DomainJson.encodeToJsonElement(serializer, value).jsonObject
 
-    /** [model]'s fields over [existing]'s: existing keys keep their places, unknown ones stay, new ones go last. */
+    /**
+     * [model]'s fields over [existing]'s: existing keys keep their places, unknown ones stay, new ones go last.
+     * A `cadenceDays` the model leaves out is no cadence (it is only left out when it reads as none),
+     * so the stored one goes too: kept, a "0" or "abc" from another writer would never be repaired
+     * and would make the app's own backup refuse the record.
+     */
     private fun mergeOver(existing: JsonElement?, model: JsonObject): JsonObject =
-        if (existing is JsonObject) JsonObject(LinkedHashMap<String, JsonElement>(existing).apply { putAll(model) }) else model
+        if (existing is JsonObject) JsonObject(LinkedHashMap<String, JsonElement>(existing).apply {
+            if ("cadenceDays" !in model) remove("cadenceDays")
+            putAll(model)
+        }) else model
 
     private fun truthy(e: JsonElement?) = e != null && e !is JsonNull && e.stamp() != 0.0
 

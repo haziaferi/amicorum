@@ -105,6 +105,8 @@ fun VaultSteps(
     val context = LocalContext.current
 
     fun close() {
+        // A key copied and then abandoned opens nothing; it is not left on the clipboard either.
+        (step as? VaultStep.Key)?.pending?.let { clearIfOurs(context, it.recoveryKey) }
         (step as? VaultStep.Key)?.pending?.discard()
         (step as? VaultStep.Check)?.pending?.discard()
         step = firstStep(state)

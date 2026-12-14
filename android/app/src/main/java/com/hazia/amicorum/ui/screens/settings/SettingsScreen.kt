@@ -101,6 +101,8 @@ class SettingsDeps(
     val readText: suspend (Uri) -> PickedFile?,
     val appLock: AppLock,
     val authenticator: Authenticator,
+    /** Why the data is shut, if it is (SPEC R45). */
+    val closed: () -> com.hazia.amicorum.data.Closed? = { null },
 )
 
 /** A file the user picked: its [text], and its [name] when the provider gives one. */
@@ -130,6 +132,7 @@ fun SettingsDestination(onBack: () -> Unit, onGoHome: () -> Unit) {
                 }
             },
             appLock = c.appLock, authenticator = c.authenticator,
+            closed = { c.vault.closed },
         )
     }
     SettingsScreen(deps, onBack, onGoHome)
@@ -157,7 +160,7 @@ const val APP_LOCK_NEEDS_LOCK = "Set a screen lock on this phone first"
 @Composable
 fun SettingsScreen(deps: SettingsDeps, onBack: () -> Unit, onGoHome: () -> Unit) {
     val records = deps.records
-    val actions = remember(deps) { SettingsActions(records, deps.session, deps.backup) }
+    val actions = remember(deps) { SettingsActions(records, deps.session, deps.backup, deps.closed) }
     val ask = rememberAskState()
     val scope = rememberCoroutineScope()
     val rev = observeRecords(records)

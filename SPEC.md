@@ -136,7 +136,7 @@ forgetmenot was a Capacitor WebView app (JavaScript UI, Kotlin plugins) until ph
 | Presets | 7, 14, 30, 90, 182, 365 days |
 | Typed units | days, months, years |
 
-**Evidence:** The default is applied through `cadenceOf()` (`Classify.kt:38-39`) and `DEFAULT_CADENCE_DAYS` (`Config.kt:63`); the presets are `CADENCE_PRESETS` (`Config.kt:54-61`).
+**Evidence:** The default is applied through `cadenceOf()` (`Classify.kt:40-41`) and `DEFAULT_CADENCE_DAYS` (`Config.kt:63`); the presets are `CADENCE_PRESETS` (`Config.kt:54-61`).
 
 **Acceptance:** A friend saved with no `cadenceDays`, or with 0 or a negative value, classifies and schedules as a 90-day friend; the cadence sheet offers exactly the six presets.
 
@@ -158,7 +158,7 @@ forgetmenot was a Capacitor WebView app (JavaScript UI, Kotlin plugins) until ph
 | Detail screen | "Earlier…" | logs a reach-out on a picked date |
 | Detail screen timeline (R48) | remove | deletes one wrong reach-out |
 
-**Evidence:** `FriendRow()` (`HomeRow.kt:134-138`) on home; `LogActions()` (`DetailScreen.kt:351`), `ReachOutRow()` (`DetailScreen.kt:591`) and `HeaderBlock()` (`DetailScreen.kt:318`), which says when the user was last in touch, on the detail screen; the empty log of a friend added with a note at `AddForm.kt:213-215`.
+**Evidence:** `FriendRow()` (`HomeRow.kt:134-138`) on home; `LogActions()` (`DetailScreen.kt:353`), `ReachOutRow()` (`DetailScreen.kt:595`) and `HeaderBlock()` (`DetailScreen.kt:320`), which says when the user was last in touch, on the detail screen; the empty log of a friend added with a note at `AddForm.kt:213-215`.
 
 **Acceptance:** Each row's control adds or removes exactly one entry in `contacts`; adding a friend with a first note, or adding a note later, leaves `contacts` unchanged.
 
@@ -198,7 +198,7 @@ forgetmenot was a Capacitor WebView app (JavaScript UI, Kotlin plugins) until ph
 | pct 1 or more | `THINKING` |
 | Paused friend | `RECENT`, whatever its pct |
 
-**Evidence:** `classify()` (`Classify.kt:51-63`). Section 4, "Classifying a friend", holds the remaining detail of days and codes until it is migrated.
+**Evidence:** `classify()` (`Classify.kt:53-65`). Section 4, "Classifying a friend", holds the remaining detail of days and codes until it is migrated.
 
 **Acceptance:** With a 30-day cadence, a friend with no reach-out is `RECENT` with code `new`, and last reach-outs 9, 10, 29 and 30 days back give `RECENT`, `COMING`, `COMING` and `THINKING`; a paused friend 60 days past due is `RECENT`.
 
@@ -226,7 +226,7 @@ forgetmenot was a Capacitor WebView app (JavaScript UI, Kotlin plugins) until ph
 
 **Rule:** A tag carries its own `cadenceDays`. Picking a tag on the add screen copies its cadence onto the form, and dropping it again leaves the cadence as it is. Deleting a tag removes it from every friend and leaves their cadence as it was; undoing the deletion puts the tag back on each of them.
 
-**Evidence:** `toggleTag()` (`AddForm.kt:127-130`); `deleteTag()` (`Records.kt:164-178`); `deleteTagUndoably()` (`ListSheets.kt:51-68`).
+**Evidence:** `toggleTag()` (`AddForm.kt:127-130`); `deleteTag()` (`Records.kt:172-186`); `deleteTagUndoably()` (`ListSheets.kt:51-68`).
 
 **Acceptance:** On a form with cadence 90, picking "Family" sets it to 30 and dropping "Family" leaves 30; deleting a tag two friends wear leaves both cadences unchanged, and its Undo puts the tag back on both.
 
@@ -244,7 +244,7 @@ forgetmenot was a Capacitor WebView app (JavaScript UI, Kotlin plugins) until ph
 | "Close friends" | 14 days |
 | "Friends" | 60 days |
 
-**Evidence:** `DEFAULT_TAGS` (`Config.kt:78-82`); `seedIfEmpty()` (`Records.kt:224-236`).
+**Evidence:** `DEFAULT_TAGS` (`Config.kt:78-82`); `seedIfEmpty()` (`Records.kt:232-244`).
 
 **Acceptance:** A new, empty folder gets exactly these three tags; a folder whose tag index exists but lists no tags gets none.
 
@@ -254,7 +254,7 @@ forgetmenot was a Capacitor WebView app (JavaScript UI, Kotlin plugins) until ph
 
 **Rule:** A group is its own record type, with `memberIds` and `events`. An event is a title, a date and a recurrence of `once`, `monthly` or `yearly`. Deleting a group leaves its members untouched.
 
-**Evidence:** `Group`, `Models.kt:127-133`; `EVENT_RECURRENCE`, `Config.kt:27-31`; `deleteGroup()` (`Records.kt:211-216`).
+**Evidence:** `Group`, `Models.kt:127-133`; `EVENT_RECURRENCE`, `Config.kt:27-31`; `deleteGroup()` (`Records.kt:219-224`).
 
 **Acceptance:** Deleting a group with two members leaves both members' records unchanged on disk.
 
@@ -264,7 +264,7 @@ forgetmenot was a Capacitor WebView app (JavaScript UI, Kotlin plugins) until ph
 
 **Rule:** Archiving hides a friend without deleting them: an archived friend stays in storage and is left out of every list, reminder and widget. Settings, "Archived friends", restores them or deletes them for good.
 
-**Evidence:** `activeFriends()` (`Records.kt:122-123`), which every list, reminder and widget reads; `ArchivedSheet()` (`ListSheets.kt:153-184`).
+**Evidence:** `activeFriends()` (`Records.kt:130-131`), which every list, reminder and widget reads; `ArchivedSheet()` (`ListSheets.kt:153-184`).
 
 **Acceptance:** An archived friend is in no home section, search result, widget or scheduled reminder, and is listed under "Archived friends" with restore and delete.
 
@@ -327,7 +327,7 @@ The files are overwritten in place, not added beside the old ones, and the app s
 | `cacheDir/shared/` | the last file handed to the share sheet, cleared at the next share |
 | `noBackupFilesDir/amicorum-device-key.json` | this phone's copy of the vault's data key, sealed by a key in the Android Keystore that cannot leave the phone, and the id of the vault it opens; excluded from device backups |
 
-**Evidence:** `CachedStore.write()` (`CachedStore.kt:67-71`); `RECORD_DIRS` and `INDEX_FILES`, `StoragePaths.kt:21-32`; `avatarPath()` (`StoragePaths.kt:49`); the system folder picker, `pickContract()` (`SafFolder.kt:42`); the grant at `SafFolder.kt:83`; the backup name at `Backup.kt:71`; the lost copy at `Conflicts.kt:165`; the swap through `.tmp` and `.bak` at `SafFolder.kt:185-187`; the older group files at `CachedStore.kt:287`; the device state: the preference names, `DevicePrefs` (`DevicePrefs.kt:8-15`), opened at `SafFolder.kt:30-31`, `InstallTag.kt:14-15`, `PrefsOnboardingMemory` (`Onboarding.kt:123`), `widgetPrefs()` (`WidgetData.kt:149`), `ReminderScheduler.kt:162-169`, `prepareShareFile()` (`ShareIntents.kt:41-44`); the empty summary and plan, `WidgetPusher.kt:41` and `ReminderScheduler.kt:57`. `DeviceStateTest` holds the code to this table. Sections 2 and 3 hold the storage layer and conflict handling until they are migrated.
+**Evidence:** `CachedStore.write()` (`CachedStore.kt:67-71`); `RECORD_DIRS` and `INDEX_FILES`, `StoragePaths.kt:21-32`; `avatarPath()` (`StoragePaths.kt:49`); the system folder picker, `pickContract()` (`SafFolder.kt:42`); the grant at `SafFolder.kt:83`; the backup name at `Backup.kt:71`; the lost copy at `Conflicts.kt:186`; the swap through `.tmp` and `.bak` at `SafFolder.kt:185-187`; the older group files at `CachedStore.kt:287`; the device state: the preference names, `DevicePrefs` (`DevicePrefs.kt:8-15`), opened at `SafFolder.kt:30-31`, `InstallTag.kt:14-15`, `PrefsOnboardingMemory` (`Onboarding.kt:123`), `widgetPrefs()` (`WidgetData.kt:149`), `ReminderScheduler.kt:191-198`, `prepareShareFile()` (`ShareIntents.kt:41-44`); the empty summary and plan, `WidgetPusher.kt:41` and `ReminderScheduler.kt:60`. `DeviceStateTest` holds the code to this table. Sections 2 and 3 hold the storage layer and conflict handling until they are migrated.
 
 **Acceptance:** With a folder picked, saving a friend writes `friends/<id>.json` in it; with none picked, no record is written anywhere, including the app's private storage; `DeviceStateTest` passes, so every preferences file the code opens and every other local storage it uses is a row of the device table.
 
@@ -392,7 +392,7 @@ The JDK the Gradle daemon runs on is pinned to 21 by `gradle/gradle-daemon-jvm.p
 | Remove a gift idea, a date or the next thing to ask | acts at once; on recent changes |
 | Remove or change a fact (R47) | acts at once; on recent changes |
 
-**Evidence:** The question is `AskState`, `AskSheet.kt:41-47`; it is asked at `ListSheets.kt:175`, `SettingsActions.kt:65`, `ConflictsSheet.kt:101` and, for deleting a group, `GroupDetailScreen.kt:146-156`. `archiveFriend()` (`DetailActions.kt:137-149`); `deleteEvent()` (`GroupDetailScreen.kt:93-104`); `clearAskNext()`, `removeGift()`, `addFact()`, `editFact()`, `removeFact()`, `removeDate()` and `removeContact()` (`DetailActions.kt:28-117`); `RecentChanges`, `Feedback.kt:83-84`; the toast's Undo, `Toaster.showWithUndo()` at `DetailActions.kt:148`. The owner chose the recent-changes list on scored mockups, 2026-10-14 (appendix A.3). Section 9, "Non-goals", holds what the list keeps until it is migrated.
+**Evidence:** The question is `AskState`, `AskSheet.kt:41-47`; it is asked at `ListSheets.kt:175`, `SettingsActions.kt:71`, `ConflictsSheet.kt:101` and, for deleting a group, `GroupDetailScreen.kt:146-156`. `archiveFriend()` (`DetailActions.kt:137-149`); `deleteEvent()` (`GroupDetailScreen.kt:93-104`); `clearAskNext()`, `removeGift()`, `addFact()`, `editFact()`, `removeFact()`, `removeDate()` and `removeContact()` (`DetailActions.kt:28-117`); `RecentChanges`, `Feedback.kt:83-84`; the toast's Undo, `Toaster.showWithUndo()` at `DetailActions.kt:148`. The owner chose the recent-changes list on scored mockups, 2026-10-14 (appendix A.3). Section 9, "Non-goals", holds what the list keeps until it is migrated.
 
 **Acceptance:** Each "asks first" action shows the question and changes nothing when it is cancelled; each "acts at once" action shows no question, shows a toast with Undo, and can be undone from Settings, "Recent changes".
 
@@ -413,7 +413,7 @@ The JDK the Gradle daemon runs on is pinned to 21 by `gradle/gradle-daemon-jvm.p
 | 1 | sync folder |
 | 2 | notifications |
 
-**Evidence:** `HomeScreen.kt:239-247`; `OnboardingStep`, `Onboarding.kt:27-40`; `onboardingQueue()` (`Onboarding.kt:43-54`); `SettingsScreen.kt:221`; the first-run ask, `HomeScreen.kt:232-237`, tested by `aFirstRunAskLeftWithBackOpensNoSettings` and, for the banner that does open the settings, `theBannerAskOpensSettingsWhenNoDialogShows` (both in `HomeScreenTest`). Exact alarms left the queue 2026-10-14 (appendix A.3). Section 4 holds the rest of the permission handling until it is migrated.
+**Evidence:** `HomeScreen.kt:239-247`; `OnboardingStep`, `Onboarding.kt:27-40`; `onboardingQueue()` (`Onboarding.kt:43-54`); `SettingsScreen.kt:224`; the first-run ask, `HomeScreen.kt:232-237`, tested by `aFirstRunAskLeftWithBackOpensNoSettings` and, for the banner that does open the settings, `theBannerAskOpensSettingsWhenNoDialogShows` (both in `HomeScreenTest`). Exact alarms left the queue 2026-10-14 (appendix A.3). Section 4 holds the rest of the permission handling until it is migrated.
 
 **Acceptance:** On a fresh install with both permissions missing, home shows the folder step and then the notifications step, once each; a step that was dismissed does not come back after a restart; no first-run step asks for exact alarms; closing the notification dialog with Back opens no settings screen.
 
@@ -425,7 +425,7 @@ The JDK the Gradle daemon runs on is pinned to 21 by `gradle/gradle-daemon-jvm.p
 
 **Rule:** Until a folder is chosen, home shows a banner saying nothing is saved, which opens the folder picker. Home checks when its data changes until it has seen a folder, and on every resume and after every pick even after that, so the banner comes back when the grant is lost (revoked, or the folder deleted). A check that fails shows no banner and does not count as a folder seen.
 
-**Evidence:** The check, `HomeScreen.kt:200-209`; the banner, `HomeScreen.kt:307-309`; `folderSeen`, `HomeModel.kt:116-117`; the grant is read afresh by `refreshGrant()` (`CachedStore.kt:306`) through `folderGranted` (`HomeScreen.kt:122`).
+**Evidence:** The check, `HomeScreen.kt:200-209`; the banner, `HomeScreen.kt:314-316`; `folderSeen`, `HomeModel.kt:116-117`; the grant is read afresh by `refreshGrant()` (`CachedStore.kt:306`) through `folderGranted` (`HomeScreen.kt:122`).
 
 **Acceptance:** With no folder the banner shows and a tap on it opens the picker; once a folder is picked the banner goes; if the grant is then lost, the banner is back on the next resume.
 
@@ -454,8 +454,8 @@ older build.
 
 A **friend** is created by the add form's `save()` (`AddForm.kt:167`) or by
 `importContacts()` (`ContactsImportSheet.kt:54`), and every save goes through `saveFriend()`
-(`Records.kt:127`). A save never replaces the stored JSON outright: `mergeOver()`
-(`Records.kt:81`) lays the encoded model over the cached record, so a field this build does not
+(`Records.kt:135`). A save never replaces the stored JSON outright: `mergeOver()`
+(`Records.kt:86`) lays the encoded model over the cached record, so a field this build does not
 know (written by a newer one) keeps its value and its place in the file.
 
 | field | type | meaning |
@@ -463,14 +463,14 @@ know (written by a newer one) keeps its value and its place in the file.
 | `id` | string from `uid()` | primary key; also the filename and the storage-key suffix |
 | `name` | string, non-empty | the add form refuses to save without one ("Give them a name first") |
 | `tags` | array of tag ids | may be empty; ids, not names |
-| `cadenceDays` | number | how often you want to reach out; the add form and contacts import write `90` by default. Read through `cadenceOf()` (`Classify.kt:39`), which falls back to 90 for a missing or non-positive value; a numeric string such as `"30"` reads as its number (`JsNumberIntSerializer`, `Models.kt:153`). Left out of the file rather than written as `null`, since import rejects a `cadenceDays` that is present and not positive |
+| `cadenceDays` | number | how often you want to reach out; the add form and contacts import write `90` by default. Read through `cadenceOf()` (`Classify.kt:39`), which falls back to 90 for a missing or non-positive value; a numeric string such as `"30"` reads as its number (`JsNumberIntSerializer`, `Models.kt:153`), and anything under one day, or not a number, reads as none. Left out of the file rather than written as `null`, since import rejects a `cadenceDays` that is present and not positive; a save of a friend read with none removes a stored value the model could not read, so a backup of it still imports |
 | `paused` | boolean | stops check-in nudges and shows a moon instead of a day code; birthday and anniversary alerts still fire |
-| `pausedUntil` | `YYYY-MM-DD` or `null` | the same pause, ending that morning (`isPaused()`, `Classify.kt:44`); set on the detail screen |
+| `pausedUntil` | `YYYY-MM-DD` or `null` | the same pause, ending that morning (`isPaused()`, `Classify.kt:46`); set on the detail screen |
 | `askNext` | string or `null` | "Next time, ask about…": shown on the detail screen, edited by tapping it, and used as a check-in nudge's body |
 | `howWeMet` | string or `null` | free text from the add/edit form, shown on the detail screen |
 | `dates` | array of `{ id, label, dateISO, yearly }` | the friend's own dated entries (an interview, a move); each gets a reminder (section 4) |
 | `snoozedUntil` | `YYYY-MM-DD` or `null` | set by "Next week" on a nudge: holds the next check-in until that morning, leaves the cadence and the classification alone |
-| `archived` | boolean | drops the friend out of every list, widget and reminder (`activeFriends()`, `Records.kt:123`) |
+| `archived` | boolean | drops the friend out of every list, widget and reminder (`activeFriends()`, `Records.kt:131`) |
 | `phone` | string or `null` | free text, not normalised; `channelUrl()` (`MessageLinks.kt:11`) strips it to digits per channel |
 | `email` | string or `null` | |
 | `birthday` | `YYYY-MM-DD` or `null` | only month/day are used; a contact with no birth year is stored as `1900-MM-DD` (`birthdayToISO()`, `Text.kt:72`) |
@@ -479,10 +479,10 @@ know (written by a newer one) keeps its value and its place in the file.
 | `avatar` | data URI or `null` | in memory always `data:image/jpeg;base64,…`; on disk a marker — see below |
 | `contacts` | array of `{ id, date, kind? }` | one entry per logged reach-out; `date` is a full ISO timestamp, `kind` an optional `call`, `meet` or `text`, left out of the file when unset |
 | `notes` | array of `{ id, date, text }` | free text; never affects classification |
-| `gifts` | array of `{ id, text, addedAt }` | gift ideas, added and removed on the detail screen (`addGift()`, `DetailActions.kt:39`) and named in the birthday reminder; `addedAt` is an ISO timestamp, and an epoch-ms number from an earlier native build is read as that instant (`JsIsoTimestampSerializer`, `Models.kt:175`) |
+| `gifts` | array of `{ id, text, addedAt }` | gift ideas, added and removed on the detail screen (`addGift()`, `DetailActions.kt:39`) and named in the birthday reminder; `addedAt` is an ISO timestamp, and an epoch-ms number from an earlier native build is read as that instant (`JsIsoTimestampSerializer`, `Models.kt:177`) |
 | `facts` | array of `{ id, label, text, learned }` | what is known about the person (R47); written even when empty |
-| `createdAt` | epoch ms | stamped by `saveJson()` (`Records.kt:98-103`) on the first friend save that lacks it; the anchor for a never-logged friend's first nudge (section 4) |
-| `updatedAt` | epoch ms | stamped on every save (`Records.kt:102`); decides record conflicts (section 3) and labels their two sides |
+| `createdAt` | epoch ms | stamped by `saveJson()` (`Records.kt:106-111`) on the first friend save that lacks it; the anchor for a never-logged friend's first nudge (section 4) |
+| `updatedAt` | epoch ms | stamped on every save (`Records.kt:110`); decides record conflicts (section 3) and labels their two sides |
 
 A record that cannot be decoded at all (a non-numeric `updatedAt` from a foreign writer, say) is
 logged and read as absent by `decode()` (`Records.kt:66-75`), so it drops out of the lists rather
@@ -494,8 +494,8 @@ the file (`validateRecord()`, `Validate.kt:68-71`).
 
 `contacts[]` is deliberately separate from `notes[]`: writing a note is not evidence of
 contact, so a friend added with an opening note still classifies as "new" (`AddForm.kt:211-213`).
-Entries are prepended (`addContact()`, `Classify.kt:33`), but nothing depends on list order —
-`latestContact()` (`Classify.kt:18`) scans the whole list by date, so a back-dated log sorts
+Entries are prepended (`addContact()`, `Classify.kt:35`), but nothing depends on list order —
+`latestContact()` (`Classify.kt:20`) scans the whole list by date, so a back-dated log sorts
 correctly wherever it lands. The back-dated log anchors the chosen day at noon local time
 (`noonTimestamp()`, `FriendSheets.kt:230`) so a timezone offset cannot move it to the
 neighbouring day, and the picker's default and maximum are today's *local* date
@@ -509,27 +509,27 @@ the log-date sheet offers it as optional chips (`KindChips()`, `FriendSheets.kt:
 after Message logs `text` (`offer()`, `HomeIntegrations.kt:35-43`), and any reach-out on the timeline can set
 or change it afterwards (`KindSheet()`, `FriendSheets.kt:297`). The detail header then reads
 "Last in touch 3 days ago, in person" (`lastInTouchLine()`, `DetailFormat.kt:138`). A kind changed
-on two devices at once follows the winning copy: `mergeFriendLogsJson()` (`Conflicts.kt:75`)
+on two devices at once follows the winning copy: `mergeFriendLogsJson()` (`Conflicts.kt:77`)
 matches entries by id and does not compare their fields.
 
 A **tag** is `{ id, name, cadenceDays, updatedAt }` (`Tag`, `Models.kt:109`; saved by `saveTag()`,
-`Records.kt:157`). Picking one copies its `cadenceDays` onto the form once (`toggleTag()`,
+`Records.kt:165`). Picking one copies its `cadenceDays` onto the form once (`toggleTag()`,
 `AddForm.kt:126`); it does not bind them afterwards. Deleting a tag strips its id from every
-friend (`deleteTag()`, `Records.kt:165`), and a tag deleted while the add form is open is dropped
+friend (`deleteTag()`, `Records.kt:173`), and a tag deleted while the add form is open is dropped
 from the form's selection on save (`AddForm.kt:185`).
 
 A **group** is `{ id, name, memberIds, events, createdAt, updatedAt }` (`Group`, `Models.kt:128`);
 `createdAt` is set when the group is created (`GroupsScreen.kt:108`), not stamped by the save.
-`deleteFriend()` (`Records.kt:137`) removes the id from every group, so there are no dangling
+`deleteFriend()` (`Records.kt:145`) removes the id from every group, so there are no dangling
 members. `events` is an array of `{ id, title, dateISO, recurring }` with `recurring` one of
 `once | monthly | yearly` (`Recurring`, `Config.kt:20`), kept as a string so a value from a newer
 build round-trips.
 
-**Settings** is one object read through `getSettings()` (`Records.kt:113`), which decodes it over
+**Settings** is one object read through `getSettings()` (`Records.kt:121`), which decodes it over
 the defaults `{ skin: 'blue', mode: 'light', quietMode: false, smallHome: false }` (`Settings`,
 `Models.kt:139`). It also holds `onboarded`, a map of step key to `true` written when an
 onboarding card is dismissed (`finish()`, `Onboarding.kt:94-98`). `saveSettings()`
-(`Records.kt:115`) merges over the stored object like every other save. The device keeps its own
+(`Records.kt:123`) merges over the stored object like every other save. The device keeps its own
 copy of the seen steps in the app's preferences (`PrefsOnboardingMemory`, `Onboarding.kt:123`),
 since with no folder picked the settings write is lost at restart; a step counts as seen when
 either says so (`seen()`, `Onboarding.kt:102`).
@@ -585,7 +585,7 @@ becomes `<dir>/<id>.json`; the index and settings keys come from `INDEX_FILES`
 (`StoragePaths.kt:27`). Anything else falls through to a sanitising fallback that lands the file
 loose in the sync root and skips `isValidId()` entirely — which is why a new record type must be
 added to `RECORD_DIRS` rather than given its own branch, and to `RecordKind`
-(`Conflicts.kt:26`) too, or its conflict copies go unscanned.
+(`Conflicts.kt:28`) too, or its conflict copies go unscanned.
 
 ### The two backends
 
@@ -601,7 +601,7 @@ to the folder, failing with the codes in `FolderError` (`FolderFs.kt:11`). Every
   chosen — the first onboarding step — every folder call fails with `NO_FOLDER_SELECTED`: the
   cache is the whole store, a queued write fails and is logged, and the starter tags are seeded
   into memory afresh on each launch. Picking a folder then copies the whole cache into it, or
-  loads the data it already holds (`adoptPickedFolder()`, `Records.kt:252`; section 3).
+  loads the data it already holds (`adoptPickedFolder()`, `Records.kt:260`; section 3).
 - **The test folders (JVM).** `FakeFolder` (`FakeFolder.kt:10`) keeps files in a map, follows the
   same contract and error codes, and can inject read faults or a vanished root; `FileFolder`
   (`FileFolder.kt:14`) is a real directory, written through a `.tmp` and a rename. The unit tests
@@ -627,7 +627,7 @@ The rule that keeps a failed read from becoming data loss is in `readFileStrict(
 (`CachedStore.kt:193-199`): only `NOT_FOUND` (or `NO_FOLDER_SELECTED`) is absent. A read that
 fails any other way, or a file that does not parse, throws. That distinction matters because
 absence is acted on: an absent tag index means "never set up", and `seedIfEmpty()`
-(`Records.kt:229-236`) seeds the starter tags only then — not for `[]`, which means the user
+(`Records.kt:237-244`) seeds the starter tags only then — not for `[]`, which means the user
 deleted every tag. Mistaking an unreadable index for an absent one is how an empty index gets
 written over a real one. So an index that exists but cannot be read is rebuilt from its directory
 listing (`listRecordIds()`, `CachedStore.kt:212`) and written back (`hydrateIndex()`,
@@ -642,18 +642,18 @@ the session becomes read-only (invariant I6): `readOnly` (`CachedStore.kt:55`) m
 saved. Writing from a half-loaded cache would overwrite good files with partial ones. Everything
 else that writes or rebuilds from the cache stands down with it:
 
-- seeding (`Records.kt:230`), and `start()` returns before the widget push and the reminder pass
+- seeding (`Records.kt:238`), and `start()` returns before the widget push and the reminder pass
   (`SyncSession.kt:66`);
 - the conflict scan: it is not launched (`AppContainer.kt:115`), finds nothing if called
-  (`check()`, `Conflicts.kt:109-110`), and a resolution writes nothing (`Conflicts.kt:227`);
+  (`check()`, `Conflicts.kt:129-130`), and a resolution writes nothing (`Conflicts.kt:248`);
 - pull-to-refresh, which returns `Skipped` without reading (`SyncSession.kt:74`);
 - the widget push and the reminder scheduler, gated both in `Records` (`Records.kt:52-53`) and on
-  their own (`WidgetPusher.kt:39`; `rescheduleReminders()`, `ReminderScheduler.kt:49-53`), since a
+  their own (`WidgetPusher.kt:39`; `rescheduleReminders()`, `ReminderScheduler.kt:51-55`), since a
   theme change or a stale-widget refresh calls them too: the widgets keep the last good summary,
   and the schedule, which every pass cancels and rebuilds, keeps the reminders of friends that
   did not load;
 - a widget tick and a notification action, which are refused rather than logged into the cache
-  (`LogReachOutAction.kt:66`; `perform()`, `ReminderActions.kt:32-41`);
+  (`LogReachOutAction.kt:66`; `perform()`, `ReminderActions.kt:36-45`);
 - backup export and import (below), and onboarding (`HomeScreen.kt:240-241`).
 
 The user sees "Couldn’t read your sync folder — changes won’t be saved until the app restarts"
@@ -661,18 +661,18 @@ once per process (`ReadOnlyNotice`, `MainActivity.kt:162-165`, shown at `MainAct
 not once per fresh activity: Android usually brings the app back by restoring the task after its
 process died, and that is a new load. Home shows "Couldn’t read your sync folder — nothing is
 saved until the app restarts. Tap to choose it again." in place of the choose-a-folder banner
-(`HomeScreen.kt:305-306`). The session stays read-only until the process ends or a folder that
+(`HomeScreen.kt:312-313`). The session stays read-only until the process ends or a folder that
 already holds data is picked and loads cleanly: `adoptPickedFolder()` clears the cache, lifts the
-block and loads, and puts the block back if that load fails (`Records.kt:256-259`). Picking an
+block and loads, and puts the block back if that load fails (`Records.kt:264-267`). Picking an
 empty folder from a read-only session is refused, since copying a partial cache would seed it with
-gaps (`Records.kt:251-252`); the grant goes back to the previous folder and the toast reads
-"Couldn’t read your data — changes won’t be saved until the app restarts" (`SettingsActions.kt:83`).
+gaps (`Records.kt:259-260`); the grant goes back to the previous folder and the toast reads
+"Couldn’t read your data — changes won’t be saved until the app restarts" (`SettingsActions.kt:92`).
 A pull-to-refresh whose load fails is different: it toasts "Couldn’t read the sync folder — try
-again in a moment" (`HomeScreen.kt:288-289`) and does not make the session read-only.
+again in a moment" (`HomeScreen.kt:295-296`) and does not make the session read-only.
 
 An index id whose record file is missing (deleted elsewhere, not synced yet) leaves no key in
 the cache rather than a `null` (`putRecord()`, `CachedStore.kt:276`): a stored `null` was
-exported into every later backup and made it unimportable. `listFriends()` (`Records.kt:119`),
+exported into every later backup and made it unimportable. `listFriends()` (`Records.kt:127`),
 `listTags()` and `listGroups()` already map ids to records and drop the gaps.
 
 **A picked folder that is gone is a failure, not an absence.** A folder that was picked and is
@@ -719,8 +719,8 @@ path-to-contents map so the cold-start load can hydrate a whole index from one b
 only decoder of the marker, and **every path that pulls a friend record off disk into the cache
 must call it** — a path that does not renders a broken image in the avatar ring. There are four,
 and all four do: the load (`CachedStore.kt:277`), adopting a conflict copy
-(`Conflicts.kt:118-120`), records brought in by an index merge (`Conflicts.kt:216`), and
-`resolve()` (`Conflicts.kt:226-237`), the last three through `hydrate()` (`Conflicts.kt:100-101`). The
+(`Conflicts.kt:138-140`), records brought in by an index merge (`Conflicts.kt:237`), and
+`resolve()` (`Conflicts.kt:247-258`), the last three through `hydrate()` (`Conflicts.kt:120-121`). The
 conflict paths write the *unhydrated* record to disk and hydrate only the cached copy, so the
 marker is never expanded into a file.
 
@@ -775,11 +775,11 @@ build refuses the file rather than half-reading it (`parse()`, `Backup.kt:83-85`
 no `version` is read as 1. Because it dumps the cache rather than the files, avatars are inline
 data URIs and a backup is self-contained. A read-only session (above) neither exports nor imports,
 and says "Your sync folder couldn’t be read — restart the app, then try again"
-(`READ_ONLY_BACKUP`, `SettingsActions.kt:15`): its cache may be half-loaded, an export would
+(`READ_ONLY_BACKUP`, `SettingsActions.kt:16`): its cache may be half-loaded, an export would
 replace this device's good backup from that day with it, and an import would reach only the cache and be lost on
 restart. Export checks the grant first (`Backup.kt:67-69`), so when the folder itself is gone it
 says "Choose a sync folder first (in Settings), then try exporting again" instead. Import checks
-read-only before asking to replace anything (`importText()`, `SettingsActions.kt:55-64`), and
+read-only before asking to replace anything (`importText()`, `SettingsActions.kt:61-70`), and
 `apply()` refuses on its own too (`Backup.kt:107`).
 
 `parse()` (`Backup.kt:80-97`) keeps only keys beginning with `fm_`, refuses a value that is an
@@ -828,7 +828,7 @@ third party. That shapes section 2: one file per record rather than one blob, av
 sibling files so a base64 string never sits in a document two devices might both edit, and no
 directory listing deciding what exists on the normal read path. The Settings screen tells the user
 as much under the folder row: "Point Syncthing-fork at this same folder to sync across devices"
-(`SettingsScreen.kt:275`).
+(`SettingsScreen.kt:278`).
 
 ### The SAF grant
 
@@ -837,7 +837,7 @@ user picked, with named-file read, write, delete and list scoped to it, behind t
 interface (`FolderFs.kt:43`). The picker is `pickContract()` (`SafFolder.kt:42`), which is
 `ActivityResultContracts.OpenDocumentTree()` — the system's `ACTION_OPEN_DOCUMENT_TREE`. Home and
 Settings each register it with `rememberLauncherForActivityResult` and launch it with `null`
-(`HomeScreen.kt:221`, `SettingsScreen.kt:175`); the Activity Result API re-registers the launcher
+(`HomeScreen.kt:221`, `SettingsScreen.kt:178`); the Activity Result API re-registers the launcher
 when the activity is recreated, so a pick survives a rotation or a process trip while the picker is
 open. The returned URI goes to `takeGrant()` (`SafFolder.kt:95`), which takes a persistable read and
 write grant with `takePersistableUriPermission` and stores the tree URI as `tree_uri` in the
@@ -868,8 +868,8 @@ Four things about that grant matter for maintenance:
   (`SafFolder.kt:65-66`). A grant can die mid-session — a reinstall, the system reclaiming grants —
   and the store absorbs that: queued writes and deletes are logged (`persistKey()`,
   `CachedStore.kt:152-171`), `readFileJson()` (`CachedStore.kt:185`) reads as null, the conflict
-  scan's `scanDir()` (`Conflicts.kt:97`) returns an empty list, and the Settings row reads "Not set
-  — tap to choose" the next time it is shown (`SettingsScreen.kt:239-240`). The app keeps working
+  scan's `scanDir()` (`Conflicts.kt:99`) returns an empty list, and the Settings row reads "Not set
+  — tap to choose" the next time it is shown (`SettingsScreen.kt:242-243`). The app keeps working
   from the in-memory cache for the session while nothing reaches disk. A grant that is still held
   but whose folder is gone (moved, deleted, storage unmounted) or no longer writable is not "no
   folder": `currentRoot()` throws `FOLDER_UNAVAILABLE` (`SafFolder.kt:77-78`), because read as
@@ -878,19 +878,19 @@ Four things about that grant matter for maintenance:
   one path that checks the folder first and refuses up front (`Backup.kt:67-68`).
 
 The picker's result is reported in one place, `SettingsActions.adoptPick()`
-(`SettingsActions.kt:78`), which toasts "No folder chosen" for a refused or cancelled pick
-(`SettingsActions.kt:81`). On success the app does not simply start writing: `adoptPickedFolder()`
-(`Records.kt:247`) first waits for in-flight writes, then asks whether the folder already holds
+(`SettingsActions.kt:87`), which toasts "No folder chosen" for a refused or cancelled pick
+(`SettingsActions.kt:90`). On success the app does not simply start writing: `adoptPickedFolder()`
+(`Records.kt:255`) first waits for in-flight writes, then asks whether the folder already holds
 forgetmenot data (either index file present). A folder with data — a reinstall, a second device —
 wins: the cache is cleared and reloaded from it, read-only is lifted, and anything created in memory
 before the pick that the folder lacks is added on top, except the starter tags, since the folder has
-its own (`seededTagIds`, `Records.kt:227`). Settings are carried over only if the folder has none
-(`Records.kt:261`). An empty folder receives everything currently in memory, unless the session is
+its own (`seededTagIds`, `Records.kt:235`). Settings are carried over only if the folder has none
+(`Records.kt:269`). An empty folder receives everything currently in memory, unless the session is
 read-only: its cache is partial, and copying it would seed the new folder with gaps
-(`Records.kt:251-252`). If the folder cannot be read, the grant is reverted and the toast says
+(`Records.kt:259-260`). If the folder cannot be read, the grant is reverted and the toast says
 "Couldn't read that folder — nothing was written to it", or, when the failed load left the session
 read-only, "Couldn't read your data — changes won't be saved until the app restarts"
-(`SettingsActions.kt:82-84`). Widgets and reminders are re-pushed only after a successful
+(`SettingsActions.kt:91-93`). Widgets and reminders are re-pushed only after a successful
 adoption, so a failed one leaves them with what they had (`SyncSession.kt:125-126`).
 
 ### What a conflict looks like on disk
@@ -901,9 +901,9 @@ name and renames the loser, beside it, to
 name it did not ask for, that file is invisible unless something goes looking. (`readFiles()`
 does list each directory internally to resolve names (`SafFolder.kt:261-280`), so a conflict copy
 is *seen* there and dropped, because it is not one of the names the index asked for.) The scan in
-`Conflicts.check()` (`Conflicts.kt:109`) is the app's only awareness that conflicts exist.
+`Conflicts.check()` (`Conflicts.kt:129`) is the app's only awareness that conflicts exist.
 
-One pattern matches both records and avatar sidecars (`CONFLICT_RE`, `Conflicts.kt:54`), applied
+One pattern matches both records and avatar sidecars (`CONFLICT_RE`, `Conflicts.kt:56`), applied
 with `matchEntire`, so it is anchored at both ends:
 
 ```kotlin
@@ -913,49 +913,49 @@ Regex("(.+)\\.sync-conflict-\\d{8}-\\d{6}(?:-[A-Za-z0-9]+)?\\.(json|b64)", Regex
 The device suffix is optional because older Syncthing versions omit it. Group 1 is the original
 base name — for a record, the id — which is put through `isValidId()` (`Text.kt:35`) before it
 builds any path; a record conflict whose base name is not a valid id is deleted as not one of ours
-(`Conflicts.kt:131`).
+(`Conflicts.kt:151`).
 
 ### Four treatment classes
 
 The scan sorts every conflict copy by what the file contains, not where it sits. A read-only
 session (I6) writes nothing, so it scans nothing: `check()` returns an empty result at once
-(`Conflicts.kt:110`).
+(`Conflicts.kt:130`).
 
 **Auto-merged: the three id indexes.** An index is a flat list of ids, so a union is at least as
 correct as either side: the cached index plus the conflict copy's ids, `distinct()`, written back
-over the canonical name (`mergeIndex()`, `Conflicts.kt:199-202`). Keeping an id whose record file
+over the canonical name (`mergeIndex()`, `Conflicts.kt:220-223`). Keeping an id whose record file
 is gone costs nothing, since the list functions drop missing records. The merge re-reads the cached
 index after its write and writes again if it grew meanwhile (the user adding a friend), so that
-write is not clobbered (`Conflicts.kt:203-209`). And ids the merge brought in have records this
+write is not clobbered (`Conflicts.kt:224-230`). And ids the merge brought in have records this
 device never loaded, so those are read in one batch and hydrated into the cache
-(`Conflicts.kt:210-218`); otherwise a friend synced in only through the index would stay invisible
+(`Conflicts.kt:231-239`); otherwise a friend synced in only through the index would stay invisible
 until restart. A conflict copy that is not a JSON array is deleted unmerged.
 
 **Discarded: settings and avatars.** `settings.json` is not mergeable and a theme or quiet-mode
 choice is low-stakes, so the active copy wins and the conflict copy is deleted. Avatar `.b64`
-conflicts are deleted in their own loop (`Conflicts.kt:178-181`) — a photo is not worth a
+conflicts are deleted in their own loop (`Conflicts.kt:199-202`) — a photo is not worth a
 resolution screen. Both count toward `autoResolved`.
 
 **Newest edit wins, the other is kept: friend, tag and group records.** These hold real content.
 Every save stamps `updatedAt`, so when both copies carry a stamp and the stamps differ, the later
-one wins (`Conflicts.kt:155-173`). What makes that safe to do silently is that the loser is not
+one wins (`Conflicts.kt:176-194`). What makes that safe to do silently is that the loser is not
 discarded: it is written beside the record as `<dir>/<id>.lost-<its updatedAt>.json`
-(`Conflicts.kt:165`). That name matches neither `CONFLICT_RE` nor anything a read path asks for, so
+(`Conflicts.kt:186`). That name matches neither `CONFLICT_RE` nor anything a read path asks for, so
 the app never sees it again and no scan sweeps it; the sync app carries it to every device; and
 recovering it is renaming it over the canonical file while the app is closed. A winning conflict
 copy is adopted — written to the canonical name, hydrated into the cache, its id appended to the
-index if missing — by the local `adopt()` helper (`Conflicts.kt:118-123`). When the canonical copy
-wins, it is rewritten only if the merge below added entries to it (`Conflicts.kt:168`). The toast
+index if missing — by the local `adopt()` helper (`Conflicts.kt:138-143`). When the canonical copy
+wins, it is rewritten only if the merge below added entries to it (`Conflicts.kt:189`). The toast
 says the older edits were kept: "N sync conflicts resolved automatically; the older edits are kept
 beside their records" (`autoResolvedText()`, `HomeModel.kt:101-105`).
 
 A friend's logs are not lost with the losing copy. `contacts`, `notes`, `dates`, `gifts` and `facts`
 grow one entry at a time, each with its own id, so whichever copy wins the other fields, the winner
-takes every entry of the loser's that it lacks (`mergeFriendLogsJson()`, `Conflicts.kt:75`;
-`Conflicts.kt:167`): a reach-out logged on one phone and a note written on the other both survive.
+takes every entry of the loser's that it lacks (`mergeFriendLogsJson()`, `Conflicts.kt:77`;
+`Conflicts.kt:188`): a reach-out logged on one phone and a note written on the other both survive.
 The merge runs on the raw JSON so the entries keep fields the models drop; `mergeFriendLogs()`
 (`Merge.kt:15`) is the same rule on the domain model. It applies too when the user picks a side
-(`Conflicts.kt:232-235`). There is no record of removals, so an entry removed on one phone and
+(`Conflicts.kt:253-256`). There is no record of removals, so an entry removed on one phone and
 still present on the other comes back (section 9). A fact can also be reworded in place: one on
 both sides keeps the copy written on the later day, and on the same day the winner's (R47).
 
@@ -963,40 +963,44 @@ both sides keeps the copy written on the later day, and on the same day the winn
 (a record written by something other than this app), become a `PendingConflict` for the user. Two
 escapes come first: an unreadable conflict copy is deleted, and if there is no canonical file on
 this device (never synced down, or deleted here but not there) the conflict copy is the only
-surviving version and is adopted outright (`Conflicts.kt:135-142`). Each `PendingConflict`
-(`Conflicts.kt:35-44`) carries its `RecordKind`, from which its `dir` and `recordKey` follow, so
+surviving version and is adopted outright (`Conflicts.kt:135-142`). Both rest on a read that
+answered: when reading the copy, the record's own file or a root file's copy fails for any reason
+but "not found" (the provider timed out, the folder went away mid-scan), that copy is skipped and
+left where it is for the next scan, never deleted as unreadable or adopted over a file that is
+there. Each `PendingConflict`
+(`Conflicts.kt:37-46`) carries its `RecordKind`, from which its `dir` and `recordKey` follow, so
 resolution needs no second kind-to-location table that could drift.
 
-`RecordKind` (`Conflicts.kt:26-32`) is the coupling to watch: every entry in
+`RecordKind` (`Conflicts.kt:28-34`) is the coupling to watch: every entry in
 `StoragePaths.RECORD_DIRS` (`StoragePaths.kt:21`) and every index in `INDEX_FILES`
 (`StoragePaths.kt:27`) needs a constant there (settings is the extra `"settings"` name the root
-loop appends, `Conflicts.kt:185`), and a record type added without one has its conflict copies pile
+loop appends, `Conflicts.kt:206`), and a record type added without one has its conflict copies pile
 up unread — the exact failure this code exists to prevent.
 
 A record changed without the user changes the same derived surfaces a user-resolved one does, so
-the scan returns the set of kinds it touched (`ScanResult`, `Conflicts.kt:46-52`) and `runScan()`
+the scan returns the set of kinds it touched (`ScanResult`, `Conflicts.kt:48-54`) and `runScan()`
 (`SyncSession.kt:86`) hands it to one per-kind rule, `applyTouched()` (`Records.kt:56-59`): a friend
 re-pushes the widgets and the reminders, a group only the reminders, a tag neither.
 
 ### Resolving a record conflict
 
 `SyncSession.pendingConflicts` (`SyncSession.kt:52`) drives three surfaces: the home banner ("N
-sync conflicts found — tap to resolve", `HomeScreen.kt:310-312`), the Settings row
-(`SettingsScreen.kt:280-285`) and the resolution sheet, `SyncConflictsSheet()`
+sync conflicts found — tap to resolve", `HomeScreen.kt:317-319`), the Settings row
+(`SettingsScreen.kt:283-288`) and the resolution sheet, `SyncConflictsSheet()`
 (`ConflictsSheet.kt:71`). Each card offers "Keep this version" and "Keep the synced-in version",
 each labelled by `conflictSummary()` (`ConflictsSheet.kt:57`) with how long ago it was edited and
 what it holds (check-ins logged, members), so the two sides differ by content, not only by time.
 The version not kept is gone for good, so the choice is asked a second time, "Keep this version?",
 before anything is discarded (`ConflictsSheet.kt:101`).
 
-`Conflicts.resolve(item, keepConflicting)` (`Conflicts.kt:226`) does not trust the scan's snapshot.
-Before keeping the canonical side it re-reads the file and compares (`Conflicts.kt:229-230`); if it
+`Conflicts.resolve(item, keepConflicting)` (`Conflicts.kt:247`) does not trust the scan's snapshot.
+Before keeping the canonical side it re-reads the file and compares (`Conflicts.kt:250-251`); if it
 changed, the user edited that record after the banner appeared, and honouring the snapshot would
 discard that edit. It returns `false` without writing; `SyncSession.resolve()`
 (`SyncSession.kt:101-105`) then re-runs the scan, and the sheet toasts "This entry changed since the
 conflict was found — resolve it again to be safe". Otherwise the winner is written and hydrated,
-the conflict file deleted, and the per-kind rule applied (`Conflicts.kt:236-239`); the session
-drops the item from the pending list. A read-only session resolves nothing (`Conflicts.kt:227`),
+the conflict file deleted, and the per-kind rule applied (`Conflicts.kt:257-260`); the session
+drops the item from the pending list. A read-only session resolves nothing (`Conflicts.kt:248`),
 so the sheet checks for one before asking and toasts "Your sync folder couldn’t be read — restart the
 app, then try again" instead (`ConflictsSheet.kt:99`).
 
@@ -1019,7 +1023,7 @@ synced changes in while this one was backgrounded — that is often not even tru
 `MainActivity.onResume()` (`MainActivity.kt:144-153`) does only the cheap work (reminders and
 widgets), and home's own resume handler only re-reads the clock (`HomeScreen.kt:174-177`). The
 expensive path sits behind a deliberate gesture: pull-to-refresh on the home list
-(`HomeScreen.kt:283-298`) runs `refreshFromDisk()`, which waits for in-flight writes, reloads,
+(`HomeScreen.kt:290-305`) runs `refreshFromDisk()`, which waits for in-flight writes, reloads,
 re-pushes widgets and reminders, then scans; it stands down in a read-only session, and a failed
 reload toasts "Couldn't read the sync folder — try again in a moment". Section 7 covers the
 gesture.
@@ -1031,10 +1035,11 @@ gesture.
 ### Classifying a friend
 
 Everything the home screen shows about a person is derived, never stored. `classify()`
-(`Classify.kt:51-63`) turns a record into a `Classification(days, pct, section, code)`, and every
+(`Classify.kt:53-65`) turns a record into a `Classification(days, pct, section, code)`, and every
 list, ring, widget summary and section header reads it rather than recomputing. `latestContact()`
-(`Classify.kt:18`) reduces `f.contacts` to the entry with the greatest date, wherever it sits in the
-list; ties and unparseable dates keep the earlier entry. With no contacts at all, `classify` returns
+(`Classify.kt:20`) reduces `f.contacts` to the entry with the greatest date, wherever it sits in the
+list; ties keep the earlier entry, and a date that does not parse never wins over one that
+does, wherever it sits. With no contacts at all, `classify` returns
 the "new" result: counting starts at the first logged contact, not at creation.
 
 `daysSince()` (`Dates.kt:42-45`) counts **calendar days, not elapsed 24-hour periods**: both ends
@@ -1046,7 +1051,7 @@ every day code by one twice a year. An unparseable date counts as 0.
 
 From `days` fall the other three fields:
 
-- `pct = min(1.0, days / max(1, cadenceOf(f)))`. `cadenceOf()` (`Classify.kt:39`) is
+- `pct = min(1.0, days / max(1, cadenceOf(f)))`. `cadenceOf()` (`Classify.kt:41`) is
   `f.cadenceDays` when it is positive and `DEFAULT_CADENCE_DAYS` (90, `Config.kt:63`) otherwise;
   the backup validator allows a record with no cadence, and without one shared fallback it would
   read differently on the list, the detail screen and the reminders. The clamp exists because
@@ -1055,7 +1060,7 @@ From `days` fall the other three fields:
   its `weight` in `summarise()` (`WidgetData.kt:60`) — section 5 says why the clamp is wrong as a
   ranking key.
 - `section` is `THINKING` at `pct >= 1`, `COMING` from 0.33, `RECENT` below; a paused friend
-  (`isPaused()`, `Classify.kt:44`: paused outright, or `pausedUntil` a day still to come) is
+  (`isPaused()`, `Classify.kt:46`: paused outright, or `pausedUntil` a day still to come) is
   always `RECENT`.
 - `code` is `formatCode()` (`Dates.kt:50`): `today` at `days <= 0`, `Nd` under 30, `Nm` (rounded
   months) under 365, `Ny` above.
@@ -1076,9 +1081,10 @@ search typed, home shows one section, "Maybe today": the first three of "Been a 
 between", in the order above (`SMALL_HOME_COUNT`, `HomeModel.kt:36`), or a line saying nobody is
 due. Below it, "Show everyone (N)" opens the full list until the app restarts or Smaller home is
 toggled (`HomeSession.showAll`, `HomeModel.kt:113`) and moves focus to its first row
-(`HomeScreen.kt:274-279`). A search always looks through everyone. The detail screen reads the
+(`HomeScreen.kt:281-286`). A search always looks through everyone. The detail screen reads the
 cadence back as the day of the next nudge, "Next nudge around …", from the same `nextCheckIn()`
-the scheduler uses (`DetailScreen.kt:486-487`).
+the scheduler uses (`DetailScreen.kt:486-487`); in quiet mode, or for an archived friend opened
+from a group, the scheduler plans nothing, so the line is left out.
 
 Search folds case and accents (`foldText()`, `Text.kt:96`), so "zoe" finds "Zoë", and matches a
 friend's notes, facts (label or text) and tag names as well as the name (`matchesQuery()`,
@@ -1094,7 +1100,7 @@ Logging stays a tap, and an ignored offer lapses with the toast.
 ### The five kinds of scheduled notification
 
 `buildReminders()` (`ReminderPlan.kt:86`) builds the whole pending set as plain `Reminder` data,
-and `ReminderScheduler.rescheduleReminders()` (`ReminderScheduler.kt:49-62`) applies it on
+and `ReminderScheduler.rescheduleReminders()` (`ReminderScheduler.kt:51-85`) applies it on
 AlarmManager: it returns early in a read-only session (I6) and unless
 `areNotificationsEnabled()` reports the app may post, then builds the new list, cancels every
 alarm of the previous plan and arms the new one — a full teardown and rebuild, never a diff. The
@@ -1103,7 +1109,7 @@ a date that throws or is malformed skips only its own reminder (`safe()`, `Remin
 so one bad synced or imported record cannot cancel everyone's reminders and schedule none.
 
 AlarmManager cannot list an app's pending alarms, so the scheduler keeps the last plan in
-private preferences (`apply()`, `ReminderScheduler.kt:78-89`): it names what the next pass
+private preferences (`apply()`, `ReminderScheduler.kt:101-118`): it names what the next pass
 cancels, and what a reboot re-arms (below). The planning runs on the caller's thread, as every
 read of the records does; the AlarmManager calls run in order on a single background executor.
 
@@ -1187,8 +1193,17 @@ at exactly 09:00:00 on the day still treats today's occurrence as current.
 
 That slack has a cost the scheduler pays: a rebuild in the minute after 09:00 still plans today's
 occurrence, and arming it again would fire it a second time at once. So every reminder that has
-been shown is recorded by id and due time (`markDelivered()`, `ReminderScheduler.kt:181-188`), kept
-for two days, and a pass skips arming one already delivered (`ReminderScheduler.kt:83`).
+been shown is recorded by id and the local day it was due (`markDelivered()`,
+`ReminderScheduler.kt:215-225`), kept for two days, and a pass skips arming one already delivered
+(`ReminderScheduler.kt:112`). The day, not the instant: after a flight 09:00 is another instant, and
+a record by instant would show that morning's birthday a second time.
+
+The other side of the same rule: a rebuild after 09:00, the first app open of the morning after
+the phone was off or the alarm was lost, plans today's 09:00 nudges as past and would drop them for
+good. So each rebuild also shows at once every reminder of today that fell due before it and was
+not yet delivered, planned by the same rules from that midnight (`missedToday()`,
+`ReminderScheduler.kt:80`). A check-in answered since it fell due, a friend archived since, or
+quiet mode turned on drops out of that plan, so none is shown late.
 
 ### Delivery, the nightly rebuild and reboots
 
@@ -1201,13 +1216,13 @@ A post is skipped if notifications have been turned off since the alarm was arme
 
 A fired check-in has no successor until a rebuild computes its next step, and a revoked exact-alarm
 grant cancels every exact alarm. So each pass also arms one inexact heartbeat at 03:30
-(`armHeartbeat()`, `ReminderScheduler.kt:122-130`) that rebuilds the schedule from the folder
+(`armHeartbeat()`, `ReminderScheduler.kt:151-159`) that rebuilds the schedule from the folder
 without the app being opened, gated on I6 like any other pass (`ReminderReceiver.kt:33-51`). A pass
 that stands down (read-only, notifications off) does not re-arm it; the next resume does.
 
 A reboot drops every alarm. `BootReceiver` (`BootReceiver.kt:23-47`) handles three broadcasts:
 
-- `BOOT_COMPLETED`: `rearmFromSavedPlan()` (`ReminderScheduler.kt:97`) re-arms the saved plan's
+- `BOOT_COMPLETED`: `rearmFromSavedPlan()` (`ReminderScheduler.kt:126`) re-arms the saved plan's
   future reminders as they were, without reading the sync folder, and shows now any that fell due
   earlier today while the phone was off; one from an earlier day is past caring about. The
   heartbeat is re-armed, and its rebuild moves an ignored check-in on to its next step.
@@ -1218,7 +1233,7 @@ A reboot drops every alarm. `BootReceiver` (`BootReceiver.kt:23-47`) handles thr
   once instead of on the next resume.
 
 The two rebuilds wait for the cold-start load and are skipped in a read-only session (I6); each
-receiver awaits the queued pass (`awaitQueued()`, `ReminderScheduler.kt:69`) within 45 seconds
+receiver awaits the queued pass (`awaitQueued()`, `ReminderScheduler.kt:92`) within 45 seconds
 before it finishes, since a background process may be ended as soon as it does.
 
 ### The nudge's buttons
@@ -1228,28 +1243,31 @@ nudge has two buttons, "Logged it" and "Next week", and the friend's id; a group
 id and only "Next week", since there is no one friend to log. A birthday nudge has one button,
 "Wished them", which logs a reach-out exactly as "Logged it" does (`ReminderAction`,
 `ReminderPlan.kt:28-32`); the detail screen offers the same as "Mark as wished" on the day
-(`DetailScreen.kt:442`). An anniversary, a friend's date or a group event is not something you log,
+(`DetailScreen.kt:444`). An anniversary, a friend's date or a group event is not something you log,
 so those have no button.
 
 A press does not bring the app forward. Each button is a broadcast to `ReminderReceiver`
 (`ReminderReceiver.kt:52-82`), which waits for the cold-start load when the app was not running and
-runs `ReminderActions.perform()` (`ReminderActions.kt:34-65`) on the main thread, as every edit of
+runs `ReminderActions.perform()` (`ReminderActions.kt:38-77`) on the main thread, as every edit of
 the records does:
 
 - `LOGGED` and `WISHED` add a contact dated now and save the friend — the same save, reschedule and
   widget push the on-screen Log button gets — and put "Logged Ana" on the recent-changes list
-  (section 9) with its undo (`ReminderActions.kt:43-52`). The toast "Logged — nice." is a system
+  (section 9) with its undo (`ReminderActions.kt:47-56`). The toast "Logged — nice." is a system
   one with no button, so that list is where a mistaken press is undone.
 - `LATER` sets each named friend's `snoozedUntil` `SNOOZE_DAYS` (7, `Config.kt:42`) days ahead,
   without touching the cadence, saves them with `skipSync` and reschedules once
-  (`ReminderActions.kt:53-61`). The toast reads "Next nudge for Ana in a week", or "Next nudges in
+  (`ReminderActions.kt:57-73`). The toast reads "Next nudge for Ana in a week", or "Next nudges in
   a week" for several.
 
 Writes are flushed to the folder and the reschedule is awaited before the receiver finishes. On
-success the nudge is dismissed. Ids that are no longer a friend are skipped, and if none is left
-the nudge is simply dismissed. In a read-only session nothing is written: the toast says "Couldn't
+success the nudge is dismissed. Ids that are no longer a friend, or whose friend has been archived
+since the nudge was posted, are skipped, and if none is left the nudge is simply dismissed. A
+second "Logged it" or "Wished them" within a minute of a reach-out already logged for that friend
+(`WidgetTick.DUPLICATE_WINDOW`, the widget tick's own window) logs nothing more and still reports
+"Logged", so a double press, or a press after the same tick on the widget, makes one entry. In a read-only session nothing is written: the toast says "Couldn't
 save — open forgetmenot to check the sync folder" and the nudge stays, so the press can be retried
-once the folder is back (`ReminderActions.kt:41`, `ReminderReceiver.kt:72-75`).
+once the folder is back (`ReminderActions.kt:45`, `ReminderReceiver.kt:72-75`).
 
 A tap on the body of a single nudge, a birthday or a friend's date opens that friend's detail
 screen through the `amicorum://friend/<id>` deep link; a grouped nudge, an anniversary or a
@@ -1257,7 +1275,7 @@ group event opens home (`openIntent()`, `ReminderNotifications.kt:69-74`).
 
 ### Notification ids
 
-`hashToId()` (`Classify.kt:70-74`) is a 32-bit rolling string hash (`h * 31 + charCode` over UTF-16
+`hashToId()` (`Classify.kt:72-76`) is a 32-bit rolling string hash (`h * 31 + charCode` over UTF-16
 code units), absolute-valued in `Long` and taken mod `2000000000` to stay inside the signed-int
 range Android uses for notification ids and PendingIntent request codes. Ids are namespaced by
 prefix — `checkin:<friendId>`, `checkins:<epoch ms of a run's first check-in>`,
@@ -1281,7 +1299,7 @@ every resume, every data change and every night, so the window rolls forward on 
 ### Quiet mode and pausing
 
 Quiet mode is the `quietMode` setting, default `false`, toggled from the Reminders card in
-Settings; the toggle reschedules at once (`toggleQuiet()`, `SettingsActions.kt:29-33`). With it on,
+Settings; the toggle reschedules at once (`toggleQuiet()`, `SettingsActions.kt:33-37`). With it on,
 the list to schedule is empty (`planReminders()`, `ReminderPlan.kt:78-79`), but the cancel pass
 still runs, so turning quiet mode on genuinely tears down every pending alarm rather than
 suppressing them at delivery time. Turning it off rebuilds from current data.
@@ -1324,7 +1342,7 @@ never disagree and no caller branches on API level. Because the app targets SDK 
 **denies this permission by default on fresh installs**, even though `AndroidManifest.xml:16`
 declares it — declaring makes it requestable, not granted — and the only route is the "Alarms &
 reminders" Settings screen. The "Exact reminders" row first says what that screen is for and what to
-switch ("Turn on exact reminders?", `EXACT_TITLE`, `SettingsScreen.kt:141-143`), then deep-links
+switch ("Turn on exact reminders?", `EXACT_TITLE`, `SettingsScreen.kt:144-146`), then deep-links
 there with `ACTION_REQUEST_SCHEDULE_EXACT_ALARM` and a `package:` URI, and swallows a failure to
 start it (`openExactAlarmSettings()`, `SettingsPlatform.kt:76-80`): some OEM builds omit that screen
 or hide it after a first denial, and the sheet has already named the toggle to look for. Cancel
@@ -1342,7 +1360,7 @@ whose core function is an alarm clock, timer or calendar. `RECEIVE_BOOT_COMPLETE
 (`AndroidManifest.xml:121-129`).
 
 Without the exact-alarm grant reminders still schedule, armed with `setAndAllowWhileIdle` instead of
-`setExactAndAllowWhileIdle` (`arm()`, `ReminderScheduler.kt:132-146`; a grant revoked between the
+`setExactAndAllowWhileIdle` (`arm()`, `ReminderScheduler.kt:161-175`; a grant revoked between the
 check and the call falls through to inexact too), but the OS may delay them by hours, which
 defeats a same-day birthday nudge as surely as a wrong date would. Notifications are asked for by
 the onboarding queue; exact alarms only by their tap-to-fix row in Settings (section 2), which sits
@@ -1371,10 +1389,10 @@ Bulk callers pass `skipSync = true` and pay once at the end rather than running 
 as ten full passes: the group member picker (paid when the sheet closes,
 `GroupDetailScreen.kt:175-180`), `deleteFriend` and `deleteTag`, contacts import
 (`importContacts()`, `ContactsImportSheet.kt:54-63`), "Next week" on a grouped nudge, and adopting a
-picked folder (`adoptPickedFolder()`, `Records.kt:252`).
+picked folder (`adoptPickedFolder()`, `Records.kt:260`).
 
 If planning or arming throws, the failure is logged and emitted on `failures`
-(`ReminderScheduler.kt:42`), and the activity toasts "Reminders couldn't be scheduled — check
+(`ReminderScheduler.kt:44`), and the activity toasts "Reminders couldn't be scheduled — check
 notification permission in Settings" (`MainActivity.kt:79-81`); the failure is never silent. A
 failure while the app is in the background is not toasted, but the next resume runs the pass again.
 
@@ -1733,9 +1751,9 @@ than an intent filter.
 
 | What | API | Where |
 | --- | --- | --- |
-| Arm a reminder | `setExactAndAllowWhileIdle` when the exact-alarm grant allows it, else `setAndAllowWhileIdle` | `arm()` (`ReminderScheduler.kt:132`) |
+| Arm a reminder | `setExactAndAllowWhileIdle` when the exact-alarm grant allows it, else `setAndAllowWhileIdle` | `arm()` (`ReminderScheduler.kt:161`) |
 | Read the exact-alarm gate | `AlarmManager.canScheduleExactAlarms()`, granted below API 31 | `ExactAlarms` (`ExactAlarms.kt:16`) |
-| Nightly rebuild | an inexact `setAndAllowWhileIdle` heartbeat | `armHeartbeat()` (`ReminderScheduler.kt:122`) |
+| Nightly rebuild | an inexact `setAndAllowWhileIdle` heartbeat | `armHeartbeat()` (`ReminderScheduler.kt:151`) |
 | Post a nudge | one `reminders` channel, `NotificationCompat`, immutable `PendingIntent`s for the body and buttons | `ReminderNotifications.post()` (`ReminderNotifications.kt:31`) |
 | Fire, heartbeat and button presses | the unexported `ReminderReceiver` | `ReminderReceiver` (`ReminderReceiver.kt:18`) |
 | Reboot, update, exact-alarm grant | the exported `BootReceiver` | `BootReceiver` (`BootReceiver.kt:23`) |
@@ -2024,8 +2042,8 @@ any sheet it is asked from. `confirm()` (`AskSheet.kt:63`) resolves to true on c
 sheet closes (Cancel, Close, back, a scrim tap), and a second question replaces an unanswered
 first, which resolves to no (`AskSheet.kt:53`). A prompt focuses its field once the sheet has
 finished sliding in, so the keyboard comes up (`AskSheet.kt:100`). The passphrase and check steps
-of the vault do the same (`VaultSheets.kt:421`, `VaultSheets.kt:481`), all through
-`FocusWhenSettled()` (`SheetCore.kt:115`): a field focused mid-slide gets a password manager's
+of the vault do the same (`VaultSheets.kt:423`, `VaultSheets.kt:483`), all through
+`FocusWhenSettled()` (`SheetCore.kt:116`): a field focused mid-slide gets a password manager's
 popup placed where the field was. On the 6T (Android 11) with AliasVault on, that was off the
 bottom of the screen, where the popup still held the window's focus, so Back froze the app
 until Android offered to close it (2026-12-12). `confirm()` is kept for what cannot be undone (deleting a
@@ -2036,36 +2054,38 @@ reads the group again after the answer, since it may have changed or gone while 
 up. Everything reversible acts at once and goes on the recent-changes list (section 9).
 
 All sixteen sheets are Material `ModalBottomSheet`s: thirteen through `AppSheet()`
-(`SheetCore.kt:129-180`), the three group sheets through `GroupSheet()` (`GroupSheets.kt:68`),
+(`SheetCore.kt:131-186`), the three group sheets through `GroupSheet()` (`GroupSheets.kt:68`),
 which live with the groups screen because nothing else opens them. A modal sheet is its own
 window over a scrim: taps, keys and back go to it, not to the screen behind, which is what the
 web build's `inert` had to add by hand. `AppSheet()` does three things, each load-bearing:
 
-1. Names its pane from the live title (`paneTitle = title`, `SheetCore.kt:170`), and marks the
-   title row as a heading (`SheetTitle()`, `SheetCore.kt:224`). Several titles change at runtime
+1. Names its pane from the live title (`paneTitle = title`, `SheetCore.kt:172`), and marks the
+   title row as a heading (`SheetTitle()`, `SheetCore.kt:233`). Several titles change at runtime
    (the onboarding steps), so the name follows the title it is drawn with rather than a label
    wired up separately. The group sheets mark their title as a heading but set no pane title.
 2. Says its title as it opens, and again when the title changes (`AnnounceSheet()`,
-   `SheetCore.kt:212`), and moves focus to the title (`sheetHeading()`, `ScreenHeading.kt:35`).
+   `SheetCore.kt:221`), and moves focus to the title (`sheetHeading()`, `ScreenHeading.kt:35`).
    The TalkBack walk of 2026-11-01 found every sheet opening silent: TalkBack starts a new
    sheet's window on a node of its own choosing and reads neither the pane title nor the
    window's title (both were tried on the emulator), so the name is announced outright, though
    API 36 deprecates that call in favour of pane titles. TalkBack follows the focus move only
    when the move reaches it first, so it starts on the title or on Close (about half each in
    repeated runs on the emulator). Either way it starts inside the sheet: the sheet is ordered
-   before the scrim behind it (`SheetBeforeScrim`, `SheetCore.kt:192`), and its handle is drawn
-   as decoration (`SheetHandle()`, `SheetCore.kt:194`) rather than as Material's "Drag handle"
+   before the scrim behind it (`SheetBeforeScrim`, `SheetCore.kt:201`), and its handle is drawn
+   as decoration (`SheetHandle()`, `SheetCore.kt:203`) rather than as Material's "Drag handle"
    stop. The title is a heading, not a control, so no sheet opens with a ring around its first
    control, which is usually the dismissive one ("Not now"). The group sheets do all of this the
    same way. The one exception is a prompt, whose text field takes focus instead
    (`focusTitle = r.input == null`, `AskSheet.kt:84`), so the keyboard comes up.
 3. Funnels every way it closes (Close, back, a scrim tap, a swipe, or the content's own
    `close()`) into `onDismiss`, exactly once: a `closing` flag guards the two routes
-   (`SheetCore.kt:140-152`). So the per-sheet hooks run however a sheet is closed: paying the
+   (`SheetCore.kt:142-154`). So the per-sheet hooks run however a sheet is closed: paying the
    group-member reschedule (`GroupDetailScreen.kt:179-180`) and marking an onboarding step seen
    (`dismiss()`, `Onboarding.kt:73-77`). `close()` animates the sheet away first and calls
    `onDismiss` when the hide finishes; with reduced motion it calls it at once
-   (`SheetCore.kt:144`).
+   (`SheetCore.kt:144`). From the moment `closing` is set, the content takes no taps and offers
+   TalkBack no actions, so a second tap on "Import" or "Save" while the sheet slides away does
+   nothing.
 
 Nothing records and restores focus by hand: the sheet is a separate window, so the screen's own
 focus is never moved, and nothing behind it is destroyed by a re-render while it is open. Back
@@ -2074,7 +2094,7 @@ all, so it cannot linger in the focus order the way the web build's merely trans
 did. The theme picker saves in place and the buttons recompose with the new selection under the
 finger, so focus stays on the button just pressed with no refocusing.
 
-`SheetStack` (`SheetCore.kt:90-98`) tracks the open sheets bottom to top, and the toast is drawn
+`SheetStack` (`SheetCore.kt:91-99`) tracks the open sheets bottom to top, and the toast is drawn
 only by the topmost (`ToastHost()`, `Feedback.kt:144-150`): a sheet's window would otherwise
 cover the screen's toast.
 
@@ -2089,11 +2109,11 @@ are two sibling targets, open and Log, never one nested in the other (`FriendRow
 **The rule this imposes on future code:** a tappable element is written with one of those
 modifiers and a `Role`, never with a bare `pointerInput` tap detector, which is invisible to the
 keyboard and to TalkBack. (The search bar's tap-to-focus is a `pointerInput` only because the
-field inside it is the real, focusable target, `HomeScreen.kt:447`.) State goes on `selectable`
+field inside it is the real, focusable target, `HomeScreen.kt:454`.) State goes on `selectable`
 for the theme and mode buttons (`PickerButton()`, `ListSheets.kt:136-149`), on Material's
-`FilterChip` for chips (`ChoiceChip()`, `SheetCore.kt:298`), on `toggleable` with
+`FilterChip` for chips (`ChoiceChip()`, `SheetCore.kt:307`), on `toggleable` with
 `Role.Switch` for the switch rows (smaller home and quiet mode, `SwitchRow()`,
-`SettingsScreen.kt:433-448`; pause, `DetailScreen.kt:507`; group members), and with
+`SettingsScreen.kt:436-451`; pause, `DetailScreen.kt:511`; group members), and with
 `Role.Checkbox` for the contacts-import checklist rows (`ContactsImportSheet.kt:101`). In every
 switch row the whole row is the toggle and the painted `Switch` takes no input of its own
 (`onCheckedChange = null`) and no name of its own, so there is one target per row and its text
@@ -2110,7 +2130,7 @@ What TalkBack reads follows from four rules, each from the walk of 2026-11-01:
 - **One name per control.** A control that names itself in `contentDescription` hides the text
   drawn inside it: the home row's Log reads "Log that you reached out to Ana", not that and then
   "Log" (`HomeRow.kt:141`), and a date button reads "Birthday, Pick a date" once
-  (`DateField()`, `SheetCore.kt:328`; `PauseUntilField()`, `DetailUi.kt:217`). Its hold is the
+  (`DateField()`, `SheetCore.kt:337`; `PauseUntilField()`, `DetailUi.kt:217`). Its hold is the
   "Pick a date" action, so the name does not describe the hold as well.
 - **A label beside a control that already says it is not a stop of its own.** The add form's
   Birthday and Anniversary labels, and "Or pause until" on a friend, are hidden from TalkBack
@@ -2128,7 +2148,7 @@ Every clickable row says "Button": the group rows, member rows and "Add a photo"
 
 The toast is a polite live region (`liveRegion = LiveRegionMode.Polite`, `Feedback.kt:162`). The
 only interactive element kept out of the focus order is the search-clear button
-(`canFocus = false`, `HomeScreen.kt:472`), which duplicates selecting and deleting the field's
+(`canFocus = false`, `HomeScreen.kt:479`), which duplicates selecting and deleting the field's
 text.
 
 ### Focus ring, size tiers, motion, font scale
@@ -2187,7 +2207,7 @@ and a sheet closes without sliding away. This is vestibular safety, not taste.
 Font scale is handled by not fighting it: every size is in sp, and no text container has a fixed
 height, so larger text makes layouts taller rather than clipping; the tiers were chosen so every
 label still fits at 130%; a control drawn at a tier takes the tier as its minimum height, not a
-fixed one (the inline date field, `DateField()`, `SheetCore.kt:340`). A word never breaks across
+fixed one (the inline date field, `DateField()`, `SheetCore.kt:349`). A word never breaks across
 lines. Controls that share a row by weight (Log today and Earlier…, Message, Plan something and
 Share, the three log-date picks, `FriendSheets.kt:258`, and the cadence sheet's days, months and
 years, `FriendSheets.kt:82`) sit in a `WordSafeRow()` (`WordSafeRow.kt:16`), which stacks them
@@ -2195,7 +2215,7 @@ full width once any one's longest word would not fit its share; Earlier… has 1
 than Material's 24, so at 130% it still sits beside Log today. A Settings row's value takes at
 most half the row and wraps there, so a long one ("May delay — tap to fix") cannot squeeze its
 label; once the label's longest word would not fit beside it, the value goes under the label
-(`LabelValue()`, `SettingsScreen.kt:392`). The walk of 2026-11-01 found "Earlier…" clipped at
+(`LabelValue()`, `SettingsScreen.kt:395`). The walk of 2026-11-01 found "Earlier…" clipped at
 130%, and "Plan somethin / g" and "Batt / ery" at 200%; on the emulator after this change all
 three hold at both sizes, and 100% looks as before. The layout critique of 2026-11-21, on a
 phone whose largest font scale is 1.78, found the date field clipping its text and "Yesterd /
@@ -2210,11 +2230,11 @@ Widget text is a separate problem with a separate answer (section 5).
 
 Two gestures share Home's friend list, and they must stay compatible.
 
-**Pull to refresh** is Material's `PullToRefreshBox` around the list (`HomeScreen.kt:323-328`),
+**Pull to refresh** is Material's `PullToRefreshBox` around the list (`HomeScreen.kt:330-335`),
 and only on the home screen. It works through nested scrolling, so it starts only when the list
 itself is scrolled to its top, and fires at Material's default threshold. Its indicator is the
-app's own pill (`RefreshIndicator()`, `HomeScreen.kt:531-560`): a spinner and "Pull to refresh",
-"Release to refresh" or "Refreshing…". Release runs `refreshFromDisk()` (`HomeScreen.kt:297-312`);
+app's own pill (`RefreshIndicator()`, `HomeScreen.kt:538-567`): a spinner and "Pull to refresh",
+"Release to refresh" or "Refreshing…". Release runs `refreshFromDisk()` (`HomeScreen.kt:304-319`);
 a failed read toasts "Couldn’t read the sync folder — try again in a moment", and a read-only
 session (I6) skips it. Either way the indicator is sent back up explicitly, because a refresh
 that returns within one frame never flips the box's `isRefreshing`. Section 3 says why this is
@@ -2232,7 +2252,7 @@ nor the long press fires. Any future gesture on this list must be built on Compo
 detectors, which respect consumption the same way, and not on raw pointer events that ignore it.
 
 The long press is a shortcut, not the only way: the detail screen's "Earlier…" button
-(`LogActions()`, `DetailScreen.kt:351-368`) opens the same sheet, so a keyboard or switch user
+(`LogActions()`, `DetailScreen.kt:353-370`) opens the same sheet, so a keyboard or switch user
 can back-date too. The sheet (`LogDateSheet()`, `FriendSheets.kt:239`) leads with one-tap picks —
 yesterday, two days ago, and the Saturday of the last weekend that is over (`logDatePicks()`,
 `FriendSheets.kt:219`) — above the date field for anything else.
@@ -2399,7 +2419,7 @@ It checks every citation of a file with a source, config or markup extension —
 - **Bare citation** — a line number given with only a colon and no path fails outright: it
   could never be checked, and such citations went stale unnoticed (`SpecCitations.kt:97-101`).
 - **Moved** — the strong check. Where the prose names a symbol immediately before a citation, as
-  in ``​`classify()` (`Classify.kt:51`)``, that symbol must still own the cited line: the line
+  in ``​`classify()` (`Classify.kt:53`)``, that symbol must still own the cited line: the line
   falls inside the symbol's top-level declaration, its leading comment and annotations included
   (`topLevelRanges()`, `SpecCitations.kt:155-169`), or the name appears as a whole word within
   three lines (`SpecCitations.kt:121-140`). This is what catches a slide. It applies to
@@ -2539,7 +2559,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 are the app's only version; there is no second copy to keep in step. The Settings screen's
 Version row reads it back at runtime from `PackageInfo`: `appVersion`
 (`SettingsPlatform.kt:114-116`) returns the installed package's `versionName`, or "?" if the
-package manager cannot answer, and the row shows it (`SettingsScreen.kt:289`). A release bumps
+package manager cannot answer, and the row shows it (`SettingsScreen.kt:292`). A release bumps
 both values in `app/build.gradle`; `versionCode` must never go down, since Android refuses to
 install a lower one over a higher one as an update.
 
@@ -2606,9 +2626,9 @@ are static images, drawn once, and a placed widget switches to the app's skin at
   analytics, remote fonts or update checks, ever. Backup is a file in the user's own folder.
 - **Nothing is saved until a folder is picked.** Until then every write fails harmlessly and
   quietly (no error is logged for it, `CachedStore.kt:172`), the
-  starter tags are seeded afresh on each launch (`seedIfEmpty()`, `Records.kt:229-236`), backup
+  starter tags are seeded afresh on each launch (`seedIfEmpty()`, `Records.kt:237-244`), backup
   export refuses (`Backup.kt:68`), and the widgets' summary and the reminder plan are written
-  empty (`WidgetPusher.kt:41`, `ReminderScheduler.kt:57`), which also clears what a folder whose
+  empty (`WidgetPusher.kt:41`, `ReminderScheduler.kt:60`), which also clears what a folder whose
   grant was revoked left behind. Both read `hasGrant` (`CachedStore.kt:303`), checked off the
   main thread at each load and set by every write, not the folder's provider. Only which
   onboarding steps were seen is kept in the app's own preferences, which is not the user's data. The upside:
@@ -2633,7 +2653,7 @@ are static images, drawn once, and a placed widget switches to the app's skin at
   `.json`/`.b64` for conflict copies), but Syncthing carries them like any other file. A
   `.stignore` with `*.tmp` and `*.bak` in the sync folder keeps them local; the app does not write
   one.
-- **Conflict handling understands only Syncthing's naming** (`CONFLICT_RE`, `Conflicts.kt:54`,
+- **Conflict handling understands only Syncthing's naming** (`CONFLICT_RE`, `Conflicts.kt:56`,
   section 3). A sync tool that names conflicts differently, or silently picks a winner, is
   invisible to this app.
 - **Changes synced in from another device do not appear on resume**, only on pull-to-refresh or
@@ -2757,7 +2777,7 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 
 **Why:** Changes to two screens, made in parallel sessions, never touch adjacent lines.
 
-**Evidence:** The route classes at `AppNavHost.kt:27-33` and the `composable<…>` lines at `AppNavHost.kt:66-74`; `friendIdFromUrl()` (`AppNavHost.kt:43-48`). `CLAUDE.md` gives the same rule to sessions, under "Avoiding conflicts between parallel sessions".
+**Evidence:** The route classes at `AppNavHost.kt:27-33` and the `composable<…>` lines at `AppNavHost.kt:66-80`; `friendIdFromUrl()` (`AppNavHost.kt:43-48`). `CLAUDE.md` gives the same rule to sessions, under "Avoiding conflicts between parallel sessions".
 
 **Acceptance:** `DeepLinkTest.kt` passes, and a change to one screen's navigation edits only that screen's route class and `composable<…>` line.
 
@@ -2841,7 +2861,7 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 | onboarding prompt | home |
 | group edit, group members, group event | the groups screens |
 
-**Evidence:** `AppSheet()` (`SheetCore.kt:129-151`); the group sheets at `GroupSheets.kt:60-63`.
+**Evidence:** `AppSheet()` (`SheetCore.kt:131-153`); the group sheets at `GroupSheets.kt:60-63`.
 
 **Acceptance:** `SheetsUiTest.kt` and `SheetAccessibilityTest.kt` pass, and no sheet has a route in `AppNavHost.kt`.
 
@@ -2989,7 +3009,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** Without it, a forgotten passphrase loses the data for good, by design (roadmap §3). Entering the whole key runs the real recovery check, so a saved copy with a typo is caught while it can still be fixed. A key saved in the sync folder would sync next to the data it unlocks. Left to itself the picker reopens the last folder picked, which right after setup is the sync folder.
 
-**Evidence:** `RecoveryKey` (`RecoveryKey.kt:8`) and its `parse()` (`RecoveryKey.kt:32-52`); `commit()` (`KeyVault.kt:105-113`); `copySensitive()` (`VaultSheets.kt:283`); `clearIfOurs()` (`VaultSheets.kt:293`); the refusal, `inSyncFolder` (`VaultSheets.kt:130-135`), which asks `holds()` (`SafFolder.kt:50`); the picker's start, `CreateKeyFile` (`VaultSheets.kt:273`).
+**Evidence:** `RecoveryKey` (`RecoveryKey.kt:8`) and its `parse()` (`RecoveryKey.kt:32-52`); `commit()` (`KeyVault.kt:105-113`); `copySensitive()` (`VaultSheets.kt:285`); `clearIfOurs()` (`VaultSheets.kt:295`); the refusal, `inSyncFolder` (`VaultSheets.kt:132-137`), which asks `holds()` (`SafFolder.kt:50`); the picker's start, `CreateKeyFile` (`VaultSheets.kt:275`).
 
 **Acceptance:** `CryptoTest` passes its three `recoveryKey…` tests; `SetupAndRulesTest` passes `aWrongKeyCommitsNothingAndTheRightOneInAnyCaseOrSpacingDoes`; `VaultStepsTest` passes `setupWritesTheVaultOnlyWhenTheSavedKeyMatches`, `showingTheKeyAgainKeepsTheSameKey`, `saveAsFileOpensThePickerInDownloadsNotTheSyncFolder` and `thePassphraseFieldTakesFocusOnlyOnceTheSheetHasSlidIn`. Not covered by a test, checked on the 9 Pro on 2026-12-12: the sensitive mark (the system clipboard preview showed dots), the clearing of the clipboard (paste in the check step gave nothing), the refusal of the sync folder, the picker opening in Downloads right after a folder pick, and the password keyboard on the passphrase and key fields. On the 6T (Android 11) the same day: the picker opening in Downloads, the password keyboard, paste in the check step giving nothing, and, with AliasVault on, its popup opening under the passphrase field once focus waited for the sheet, with Back closing it and no freeze. The 6T has no clipboard preview to show the mark, and the refusal of the sync folder was not reached there.
 
@@ -3001,7 +3021,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** A swiped sheet, or the system ending the app while the owner saves the key in a password manager, would otherwise leave a vault whose key is gone. In the scoring, writing the vault before the check never reached the front. A second phone whose sync app has not copied the folder yet sees it empty too; a vault made there hides the first phone's data (D-R44), so the question comes before anything is made.
 
-**Evidence:** the question, `OtherDeviceSheet()` (`VaultSheets.kt:357-363`); the wait, `WaitingSheet()` (`VaultSheets.kt:367-376`), looking only while the app is in front (`WatchFolder()`, `VaultSheets.kt:387-397`) and `WAIT_CHECK_MS` (`VaultSheets.kt:372`); the first step for an empty folder (`VaultSheets.kt:221`); `Pending` (`KeyVault.kt:52-65`); `prepare()` (`KeyVault.kt:94-97`); `commit()` (`KeyVault.kt:105-113`); the sheets' `close()` (`VaultSheets.kt:107-112`); a vault arriving mid-setup, `arrivedInstead()` (`VaultSheets.kt:119-125`); the session's `commit()` (`VaultSession.kt:119-120`), outside the sheet's cancellation.
+**Evidence:** the question, `OtherDeviceSheet()` (`VaultSheets.kt:359-365`); the wait, `WaitingSheet()` (`VaultSheets.kt:369-378`), looking only while the app is in front (`WatchFolder()`, `VaultSheets.kt:389-399`) and `WAIT_CHECK_MS` (`VaultSheets.kt:374`); the first step for an empty folder (`VaultSheets.kt:223`); `Pending` (`KeyVault.kt:52-65`); `prepare()` (`KeyVault.kt:94-97`); `commit()` (`KeyVault.kt:105-113`); the sheets' `close()` (`VaultSheets.kt:107-114`); a vault arriving mid-setup, `arrivedInstead()` (`VaultSheets.kt:121-127`); the session's `commit()` (`VaultSession.kt:119-120`), outside the sheet's cancellation.
 
 **Acceptance:** `SetupAndRulesTest` passes `prepareWritesNothingAndADroppedSetupLeavesTheFolderNew`, `commitRefusesWhenTheFolderGainedAVaultMeanwhile`, `discardingAfterCommitKeepsTheVaultsKey` and `aDiscardedSetupCannotBeCommitted`; `VaultStepsTest` passes `closingDuringSetupWritesNothing`, `anEmptyFolderFirstAsksWhetherAnotherDeviceUsesIt`, `waitingForTheOtherDeviceWritesNothingAndUnlocksWhenItsVaultArrives`, `waitingCanStillTurnIntoANewVault`, `theWaitStopsLookingWhileTheAppIsInTheBackground` and `aVaultArrivingDuringSetupMovesToItsUnlockInsteadOfAnError`; `VaultSessionTest` passes `closingTheSheetDuringCheckAndFinishStillOpensTheVault`.
 
@@ -3021,7 +3041,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 ### D-R40 · Folder states
 
-**Rule:** When a folder is picked, and at each start, the app reads the folder's vault state and shows the sheet in that state's row over home. The sheets can be set aside; home's banner brings them back. "Try again" reads the folder again and, when that opens a vault that was closed, loads its data as an unlock does. A wrong passphrase or recovery key gets one calm line ("That passphrase doesn’t open this folder.") and no lockout: the header can be copied and guessed elsewhere, so a lockout would protect nothing.
+**Rule:** When a folder is picked, and at each start, the app reads the folder's vault state and shows the sheet in that state's row over home. The sheets can be set aside; home's banner brings them back, and a sheet set aside stays aside when home comes back (from Settings or a person's page) until the state itself changes. "Try again" reads the folder again and, when that opens a vault that was closed, loads its data as an unlock does. A wrong passphrase or recovery key gets one calm line ("That passphrase doesn’t open this folder.") and no lockout: the header can be copied and guessed elsewhere, so a lockout would protect nothing.
 
 **Values:**
 
@@ -3036,11 +3056,11 @@ Substrings are not checked: NIST compares the whole secret.
 | UnknownHeader | a header this build cannot read, or outside the limits in R34 | "This vault can’t be read": the same two |
 | Unavailable | the folder could not be read | "Couldn’t read the folder": the same two |
 
-**Evidence:** `VaultState` (`KeyVault.kt:9-32`); `open()` (`KeyVault.kt:67-81`) and `dataWithoutHeader()` (`KeyVault.kt:255-274`); `firstStep()` (`VaultSheets.kt:220-224`); `FolderStateSheet()` (`VaultSheets.kt:604`), which keeps looking while the vault file is missing (`VaultSheets.kt:580`); `retry()` (`VaultSession.kt:100-109`).
+**Evidence:** `VaultState` (`KeyVault.kt:9-32`); `open()` (`KeyVault.kt:67-81`) and `dataWithoutHeader()` (`KeyVault.kt:255-274`); `firstStep()` (`VaultSheets.kt:222-226`); `FolderStateSheet()` (`VaultSheets.kt:606`), which keeps looking while the vault file is missing (`VaultSheets.kt:582`); `retry()` (`VaultSession.kt:100-109`).
 
-**Acceptance:** `KeyVaultTest` passes its state tests, from `anEmptyFolderNeedsSetupNoFolderAndAGoneFolderSaySo` to `aDamagedOrForeignHeaderIsUnknownHeader`; `VaultStepsTest` passes `aPlainFolderSaysWhyAndOffersAnother`, `aMissingVaultFileKeepsBeingLookedForUntilItArrives` and `aLockedFolderUnlocksWithItsPassphraseOrRecoveryKey`; `VaultSessionTest` passes `tryAgainAfterAnUnreadableStartLoadsTheFolderBeforeAnythingIsSaved`.
+**Acceptance:** `KeyVaultTest` passes its state tests, from `anEmptyFolderNeedsSetupNoFolderAndAGoneFolderSaySo` to `aDamagedOrForeignHeaderIsUnknownHeader`; `VaultStepsTest` passes `aPlainFolderSaysWhyAndOffersAnother`, `aMissingVaultFileKeepsBeingLookedForUntilItArrives` and `aLockedFolderUnlocksWithItsPassphraseOrRecoveryKey`; `VaultSessionTest` passes `tryAgainAfterAnUnreadableStartLoadsTheFolderBeforeAnythingIsSaved`; `HomeScreenTest` passes `aVaultSheetSetAsideStaysAsideWhenHomeComesBack`.
 
-**Since:** 2026-12-11 · builder · own words
+**Since:** 2026-12-11 · builder · own words; set-aside sheet kept aside 2026-12-14
 
 ### D-R41 · Nothing changes while the vault is closed
 
@@ -3058,7 +3078,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** The owner chose it from the scored options: a screenshot of the recovery key lands in the gallery, and usually in a photo backup.
 
-**Evidence:** `SecureWhile()` (`VaultSheets.kt:640`), counted with the app lock's in `SecureHolds` (`VaultSheets.kt:648`), and its call `SecureWhile(vaultShowing)` (`HomeScreen.kt:263`).
+**Evidence:** `SecureWhile()` (`VaultSheets.kt:642`), counted with the app lock's in `SecureHolds` (`VaultSheets.kt:650`), and its call `SecureWhile(vaultShowing)` (`HomeScreen.kt:270`).
 
 **Acceptance:** none automated, since no test reads the window's flags: on a phone, a screenshot during setup is refused. Checked on the 9 Pro on 2026-12-12: the window was SECURE on every vault sheet and `screencap` failed there, while on home with the sheets closed the flag was gone and `screencap` worked. The same on the 6T (Android 11), where a capture during setup came back empty rather than failing.
 
@@ -3066,17 +3086,17 @@ Substrings are not checked: NIST compares the whole secret.
 
 ### D-R43 · Encrypted backups
 
-**Rule:** A backup is written through the vault like any other file, so it is encrypted under the data key and bound to `backups/<file name>`. Import opens a picked file under its own name, or under that name with a copy suffix such as " (1)" removed. A file that opens under neither, a backup from another vault, or any encrypted backup while the vault is closed is refused with "This backup is locked with another folder’s key, or its file was renamed — nothing was imported", and nothing changes. A plain backup, from forgetmenot or an earlier build, imports as section 2 describes.
+**Rule:** A backup is written through the vault like any other file, so it is encrypted under the data key and bound to `backups/<file name>`. Import opens a picked file under its own name, or under that name with a copy suffix such as " (1)" removed. A file that opens under neither, a backup from another vault, or any encrypted backup while no vault is open is refused with "This backup is locked with another folder’s key, or its file was renamed — nothing was imported", and nothing changes. A plain backup, from forgetmenot or an earlier build, imports as section 2 describes. While the folder holds data this phone has not opened (the states R41 names), export and import are both refused before anything else with "Open your data on the home screen first, then try again", and nothing changes.
 
 **Why:** A plain backup in the folder would undo the encryption of every other file.
 
 **Known gap:** A backup renamed to anything else cannot be imported until it gets its old name back.
 
-**Evidence:** `parse()` (`Backup.kt:99-103`); `RENAMED_COPY` (`Backup.kt:57`); `Encrypted` (`Backup.kt:50`); `openCopy()` (`VaultFolder.kt:30`); the message, `ImportCheck.Encrypted` (`SettingsActions.kt:58`).
+**Evidence:** `parse()` (`Backup.kt:99-103`); `RENAMED_COPY` (`Backup.kt:57`); `Encrypted` (`Backup.kt:50`); `openCopy()` (`VaultFolder.kt:30`); the message, `ImportCheck.Encrypted` (`SettingsActions.kt:64`).
 
-**Acceptance:** `VaultSessionTest` passes `anEncryptedBackupImportsUnderItsNameOrACopySuffix`.
+**Acceptance:** `VaultSessionTest` passes `anEncryptedBackupImportsUnderItsNameOrACopySuffix`; `SettingsActionsTest` passes `withTheDataShutBackupSaysToOpenItFirstAndChangesNothing`.
 
-**Since:** 2026-12-12 · builder · own words
+**Since:** 2026-12-12 · builder · own words; refused while shut 2026-12-14
 
 ### D-R44 · Two vaults in one folder
 
@@ -3093,7 +3113,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Checked before merging (2026-12-13):** an independent review of the change found that the unlock replaced the phone's stored key before the bring-in, so a bring-in stopped part way left the rest under a key the phone no longer had; that re-encrypted records reached their lists only at the end; that the scan could still overwrite a record whose own file was the other vault's; that a file no key opens kept the banner up for good, with "Brought in" for an answer; that a save made during the bring-in could put back a list without the new ids; that whole directories were read in one call; and that the tag clean-up touched tags nothing was brought in beside. Each is fixed above, with a test that failed with its fix switched off. Staged again on the 6T with those fixes: the same replaced-vault text, "used before" answer and unlock with Ana showing and no banner; no `(1)` file and no errors logged; the other phone's unused starter tags went while this phone's stayed; and after a restart the app opened the folder without asking, so the stored key had moved to the folder's vault once the bring-in finished. A second independent review of the whole change then found that a bring-in from the banner that failed part way left moved records out of the app's own lists, so the next save dropped them from view for good; that the stored key was replaced at once when the other vault's header could not be found, though the files need only the key; that the tag clean-up counted only the people who open; that a look started before a lock or a folder change could put the banner back up; and that a key that moved only files already shown was answered with "all in" and no reload. Each is fixed above, the first three with a test that failed with its fix switched off.
 
-**Evidence:** `OTHER_KEY` (`FolderFs.kt:25`), raised by `readFile()` (`EncryptingFolder.kt:74`); `isOtherVaultsFile()` (`CachedStore.kt:208`), checked by the scan for records (`Conflicts.kt:137`), a record's own file (`Conflicts.kt:142`), avatars (`Conflicts.kt:182`) and root files (`Conflicts.kt:191`); identical copies (`Conflicts.kt:151`). `OldVaults.list()` (`OldVaults.kt:31`), `waiting()` (`OldVaults.kt:44`), `bringIn()` (`OldVaults.kt:76`), `markBroughtIn()` (`OldVaults.kt:97`), `eachFile()` (`OldVaults.kt:123`), `mergedName()` (`OldVaults.kt:142`). `openWithPassphrase()` (`KeyVault.kt:156`), `openWithRecoveryKey()` (`KeyVault.kt:163`), `openOld()` (`KeyVault.kt:192`), `opensOldVault()` (`KeyVault.kt:207`), `replacedThisPhonesVault()` (`KeyVault.kt:211`), `bringIn()` (`KeyVault.kt:221`). `opened()` (`VaultSession.kt:268`), `show()` (`VaultSession.kt:89`), `checkOldVaults()` (`VaultSession.kt:158`), `bringInOldVault()` (`VaultSession.kt:177`), `NothingLeftException` (`VaultSession.kt:222`); `dropDuplicateTags()` (`Records.kt:186`). `REPLACED_INTRO` (`VaultSheets.kt:238`), `OLD_PASSPHRASE` (`VaultSheets.kt:241`), `OLD_VAULT_BANNER` (`VaultSheets.kt:244`), `BRING_IN_FAILED` (`VaultSheets.kt:249`), `NOTHING_LEFT` (`VaultSheets.kt:253`), `OldVaultSheet()` (`VaultSheets.kt:553`); the banner (`HomeScreen.kt:337`), the check on each unlock and resume (`HomeScreen.kt:268`) and the sheet closing when nothing waits (`HomeScreen.kt:270`).
+**Evidence:** `OTHER_KEY` (`FolderFs.kt:25`), raised by `readFile()` (`EncryptingFolder.kt:74`); `isOtherVaultsFile()` (`CachedStore.kt:208`), checked by the scan for records (`Conflicts.kt:158`), a record's own file (`Conflicts.kt:163`), avatars (`Conflicts.kt:203`) and root files (`Conflicts.kt:212`); identical copies (`Conflicts.kt:172`). `OldVaults.list()` (`OldVaults.kt:31`), `waiting()` (`OldVaults.kt:44`), `bringIn()` (`OldVaults.kt:76`), `markBroughtIn()` (`OldVaults.kt:97`), `eachFile()` (`OldVaults.kt:123`), `mergedName()` (`OldVaults.kt:142`). `openWithPassphrase()` (`KeyVault.kt:156`), `openWithRecoveryKey()` (`KeyVault.kt:163`), `openOld()` (`KeyVault.kt:192`), `opensOldVault()` (`KeyVault.kt:207`), `replacedThisPhonesVault()` (`KeyVault.kt:211`), `bringIn()` (`KeyVault.kt:221`). `opened()` (`VaultSession.kt:268`), `show()` (`VaultSession.kt:89`), `checkOldVaults()` (`VaultSession.kt:158`), `bringInOldVault()` (`VaultSession.kt:177`), `NothingLeftException` (`VaultSession.kt:222`); `dropDuplicateTags()` (`Records.kt:194`). `REPLACED_INTRO` (`VaultSheets.kt:240`), `OLD_PASSPHRASE` (`VaultSheets.kt:243`), `OLD_VAULT_BANNER` (`VaultSheets.kt:246`), `BRING_IN_FAILED` (`VaultSheets.kt:251`), `NOTHING_LEFT` (`VaultSheets.kt:255`), `OldVaultSheet()` (`VaultSheets.kt:555`); the banner (`HomeScreen.kt:344`), the check on each unlock and resume (`HomeScreen.kt:275`) and the sheet closing when nothing waits (`HomeScreen.kt:277`).
 
 **Acceptance:** `OldVaultsTest` passes all twelve tests; `VaultStepsTest` passes `aPhoneWhoseVaultWasReplacedBringsItsPeopleIntoTheOneThatWon`, `anotherVaultsFilesWaitForItsPassphraseAndThenComeIn`, `anotherVaultsFilesComeInWithItsRecoveryKeyToo`, `anotherVaultsBannerGoesWhenTheFolderNoLongerOpens` and `aKeyWithNothingLeftToBringInSaysSoAndTheBannerGoes`; `EncryptedStorageTest` passes `conflictCopiesUnderAnotherVaultsKeyAreKeptForThatKey` and `aRecordUnderAnotherVaultsKeyIsNotOverwrittenByItsConflictCopy`; `StorageTest` and `EncryptedStorageTest` pass `conflictAnIdenticalCopyIsDroppedWithoutAsking`; `VaultSessionTest` passes `lookingForAnotherVaultNeverOverlapsTheStoresOwnWrites`, `aSaveDuringABringInKeepsTheBroughtPeopleListed`, `aBringInFromTheBannerThatStopsPartWayKeepsWhatMovedListed` and `startersMadeTwiceStayWhileAListedPersonDoesNotOpen`.
 
@@ -3109,7 +3129,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** Before this rule a press on a locked phone found no one loaded, so the widget took its mark back with no message and went blank, and a nudge was dismissed as if it had been logged. Weighed against keeping the press and writing it after the unlock, on the cases that reach it (weighed with the owner on 2026-12-13): a phone whose vault another phone's replaced (D-R44) and one whose stored key stopped opening are unlocked within minutes, but a folder the phone cannot reach, or whose header a newer version wrote, can stay shut for days; a kept press would sit on this phone, unseen by the other, and be the one piece of the owner's data kept outside the vault (R12, R41). The phone's key is not tied to the screen lock (`DeviceKeys.kt:51`), so changing the lock does not close the vault, and a phone that never opened the folder has no names on its widgets and no nudges, so it never gets here. Nudges on a shut vault stop at the next rebuild (R41), so the widget is what stays in reach. The owner chose to refuse with a message and repaint the widgets.
 
-**Evidence:** `Closed` (`VaultSession.kt:31`) and `closed` (`VaultSession.kt:52`); the tick's check (`LogReachOutAction.kt:79`) and its toasts (`LogReachOutAction.kt:27`); the buttons' check (`ReminderActions.kt:51`), `LOCKED_NUDGE` (`ReminderActions.kt:17`) and the receiver keeping the nudge (`ReminderReceiver.kt:77`); `WIDGET_CLOSED_KEY` (`WidgetPrefs.kt:13`), written by `pushWidgets()` (`WidgetPusher.kt:41`) and drawn by `emptyLabel()` (`WidgetData.kt:182`); the cold-start push (`SyncSession.kt:75`); the push whenever the vault is found shut (`VaultSession.kt:92`) and after the unlock's state change (`VaultSession.kt:288`); a vault that cannot be read, `look()` (`VaultSession.kt:75`).
+**Evidence:** `Closed` (`VaultSession.kt:31`) and `closed` (`VaultSession.kt:52`); the tick's check (`LogReachOutAction.kt:79`) and its toasts (`LogReachOutAction.kt:27`); the buttons' check (`ReminderActions.kt:55`), `LOCKED_NUDGE` (`ReminderActions.kt:21`) and the receiver keeping the nudge (`ReminderReceiver.kt:77`); `WIDGET_CLOSED_KEY` (`WidgetPrefs.kt:13`), written by `pushWidgets()` (`WidgetPusher.kt:41`) and drawn by `emptyLabel()` (`WidgetData.kt:182`); the cold-start push (`SyncSession.kt:75`); the push whenever the vault is found shut (`VaultSession.kt:92`) and after the unlock's state change (`VaultSession.kt:288`); a vault that cannot be read, `look()` (`VaultSession.kt:75`).
 
 **Acceptance:** `WidgetDataPathTest` passes `aTickWhileTheDataIsShutSavesNothingAndSaysWhy`, `aClosedVaultLeavesTheWidgetsSayingWhy` and `aClosedVaultKeepsTheWidgetsSkin`; `ReminderActionsTest` passes `aPressWhileTheDataIsShutSavesNothingAndKeepsTheNudge`, which checks the outcome; that the receiver keeps the nudge on it is read in the code (`ReminderReceiver.kt:77`), not tested; `VaultSessionTest` passes `aClosedVaultSaysWhyOnTheWidgetsAtColdStart`, `theWidgetsNameEveryoneOnceTheVaultIsUnlocked`, `aRefreshThatFindsTheVaultShutRepaintsTheWidgets` and `aVaultThatCannotBeReadIsShutNotAbsent`.
 
@@ -3140,7 +3160,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** The owner decided it on 2026-12-11 (roadmap §3): a name on the lock screen tells anyone nearby whom the owner is thinking of; the app lock is optional because "Fingerprint is completely optional and not required for normal function". On 2026-12-14 the owner chose when it closes ("5 minutes or until the screen locks") and to blank Recents and refuse screenshots while it is on, since a Recents picture would show the last screen's names to anyone without unlocking, and on Android 11 blocking screenshots is the only way to blank it.
 
-**Evidence:** `AppLock` (`AppLock.kt:34`) with `returned()` (`AppLock.kt:68`), `appStarted()` (`AppLock.kt:80`), `appStopped()` (`AppLock.kt:91`), `graceOver()` (`AppLock.kt:98`), `screenOff()` (`AppLock.kt:103`), `widgetFace()` (`AppLock.kt:55`), `GRACE_MS` (`AppLock.kt:134`) and `SLEPT_MS` (`AppLock.kt:137`); `PrefsAppLockStore` (`AppLock.kt:15`); `SystemAuthenticator` (`Authenticator.kt:33`) allowing `ALLOWED` (`Authenticator.kt:106`), with its gate key (`Authenticator.kt:92`) used on success (`Authenticator.kt:56`); `AppLockGate()` (`AppLockScreen.kt:42`) and `AppLockScreen()` (`AppLockScreen.kt:54`) with its `BackHandler` (`AppLockScreen.kt:70`); `AppLockReceiver` (`AppLockReceiver.kt:18`) and its `schedule()` (`AppLockReceiver.kt:42`); `onStart()` (`MainActivity.kt:128`), `onStop()` (`MainActivity.kt:135`), `SecureWhile(lockOn)` (`MainActivity.kt:96`), `AppLockGate(` (`MainActivity.kt:100`) and the toast held back (`MainActivity.kt:120`); `appLock` (`AppContainer.kt:74`), dropping the toast (`AppContainer.kt:76`), and its screen-off listener (`AppContainer.kt:88`); the widgets told through `widgetFace` (`AppContainer.kt:64`), and the read-only gate that lets the locked face through (`WidgetPusher.kt:45`); the row, `Section("Privacy")` (`SettingsScreen.kt:261`); `SecureHolds` (`VaultSheets.kt:648`). `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`); `LockScreenNames` (`SettingsPlatform.kt:23`); `lockScreenNames()` (`SettingsPlatform.kt:93`); `openLockScreenSettings()` (`SettingsPlatform.kt:110`); the row (`SettingsScreen.kt:249`).
+**Evidence:** `AppLock` (`AppLock.kt:34`) with `returned()` (`AppLock.kt:68`), `appStarted()` (`AppLock.kt:80`), `appStopped()` (`AppLock.kt:91`), `graceOver()` (`AppLock.kt:98`), `screenOff()` (`AppLock.kt:103`), `widgetFace()` (`AppLock.kt:55`), `GRACE_MS` (`AppLock.kt:134`) and `SLEPT_MS` (`AppLock.kt:137`); `PrefsAppLockStore` (`AppLock.kt:15`); `SystemAuthenticator` (`Authenticator.kt:33`) allowing `ALLOWED` (`Authenticator.kt:106`), with its gate key (`Authenticator.kt:92`) used on success (`Authenticator.kt:56`); `AppLockGate()` (`AppLockScreen.kt:42`) and `AppLockScreen()` (`AppLockScreen.kt:54`) with its `BackHandler` (`AppLockScreen.kt:70`); `AppLockReceiver` (`AppLockReceiver.kt:18`) and its `schedule()` (`AppLockReceiver.kt:42`); `onStart()` (`MainActivity.kt:128`), `onStop()` (`MainActivity.kt:135`), `SecureWhile(lockOn)` (`MainActivity.kt:96`), `AppLockGate(` (`MainActivity.kt:100`) and the toast held back (`MainActivity.kt:120`); `appLock` (`AppContainer.kt:74`), dropping the toast (`AppContainer.kt:76`), and its screen-off listener (`AppContainer.kt:88`); the widgets told through `widgetFace` (`AppContainer.kt:64`), and the read-only gate that lets the locked face through (`WidgetPusher.kt:45`); the row, `Section("Privacy")` (`SettingsScreen.kt:264`); `SecureHolds` (`VaultSheets.kt:650`). `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`); `LockScreenNames` (`SettingsPlatform.kt:23`); `lockScreenNames()` (`SettingsPlatform.kt:93`); `openLockScreenSettings()` (`SettingsPlatform.kt:110`); the row (`SettingsScreen.kt:252`).
 
 **Acceptance:** `ReminderSchedulerTest` passes `aLockedPhoneSeesTheKindOfNudgeButNoNameAndNoButtons` and `noLockScreenTitleNamesAnyone`; `SettingsScreenTest` passes `theLockScreenRowExplainsFirstAndCancelOpensNothing` and `withNoScreenLockTheRowSaysSoAndOpensNothing`. For the app lock: `AppLockTest` passes all ten tests, `AppLockGateTest` all five, `SecureHoldsTest` passes `oneLettingGoLeavesItSetForTheOther`, `WidgetDataPathTest` passes `readOnlyStillTakesTheNamesDownWhenShut`, and `SettingsScreenTest` passes `theAppLockAsksFirstThenTurnsOnAndOff`, `aCancelledAskLeavesTheAppLockAsItWas` and `withNoScreenLockTheAppLockSaysSoAndStaysOff`. On the 6T (Android 11, 2026-12-14): the row reads as above and is off; a tap opens Android's prompt "Unlock Amicorum", and cancelling it saves nothing; a process started with the lock on opens the prompt at once, and behind it shows only "Amicorum is locked" and "Unlock"; a screenshot comes back empty, Recents shows a blank card, the widget data names no one with `closed=LOCKED`, and both reminder alarms are kept; Back on the lock leaves the app stopped, not finished; turned off again, the widget names the person once more and the app reopens on the screen it showed before. Unlocking with the owner's own fingerprint or PIN, and leaving, coming back and the screen turning off, are checked by hand.
 
@@ -3163,9 +3183,9 @@ Roadmap phase P3 (`docs/roadmap-2026-12-11.md`): what the app knows about a pers
 | Sync conflict | both sides' facts are kept, matched by id; a fact on both sides keeps the copy written on the later day, and on the same day the winning copy's |
 | Backup import | a fact without an id or text is dropped; a label or day of the wrong type is dropped from its fact; `facts` that is not a list refuses the backup, as for the other lists |
 
-**Why:** The owner chose a free list over fixed fields (2026-12-14). The survey found that personal CRMs that open on a form to fill go unused, and that records go stale; the day each fact was written lets an old one read as old. `facts` is written even when empty because a save keeps the fields its copy leaves out (`mergeOver()`, `Records.kt:81-82`), so a list left out while empty would bring the last removed fact back.
+**Why:** The owner chose a free list over fixed fields (2026-12-14). The survey found that personal CRMs that open on a form to fill go unused, and that records go stale; the day each fact was written lets an old one read as old. `facts` is written even when empty because a save keeps the fields its copy leaves out (`mergeOver()`, `Records.kt:86-90`), so a list left out while empty would bring the last removed fact back.
 
-**Evidence:** `Fact` (`Models.kt:65`) and `Friend.facts` (`Models.kt:101`); `FACT_LABELS` (`Facts.kt:6`), `FACT_NO_LABEL` (`Facts.kt:9`), `withFact()` (`Facts.kt:15`), `withFactEdited()` (`Facts.kt:25`); the merge the app runs on a conflict, `mergeFriendLogsJson()` (`Conflicts.kt:75`), and the same rule on the model (`Merge.kt:22`), with `logsDifferJson()` (`Conflicts.kt:93`) and `logsDiffer()` (`Merge.kt:39`); the backup check (`Validate.kt:83-84`, `Validate.kt:100`); `addFact()` (`DetailActions.kt:62`), `editFact()` (`DetailActions.kt:71`), `removeFact()` (`DetailActions.kt:84`); `FactsCard()` (`DetailScreen.kt:400`) with `factHeading()` (`DetailFormat.kt:47`) and `FactSheet()` (`FriendSheets.kt:163`).
+**Evidence:** `Fact` (`Models.kt:65`) and `Friend.facts` (`Models.kt:101`); `FACT_LABELS` (`Facts.kt:6`), `FACT_NO_LABEL` (`Facts.kt:9`), `withFact()` (`Facts.kt:15`), `withFactEdited()` (`Facts.kt:25`); the merge the app runs on a conflict, `mergeFriendLogsJson()` (`Conflicts.kt:77`), and the same rule on the model (`Merge.kt:22`), with `logsDifferJson()` (`Conflicts.kt:95`) and `logsDiffer()` (`Merge.kt:39`); the backup check (`Validate.kt:83-84`, `Validate.kt:100`); `addFact()` (`DetailActions.kt:62`), `editFact()` (`DetailActions.kt:71`), `removeFact()` (`DetailActions.kt:84`); `FactsCard()` (`DetailScreen.kt:402`) with `factHeading()` (`DetailFormat.kt:47`) and `FactSheet()` (`FriendSheets.kt:163`).
 
 **Acceptance:** `FactsTest` passes all eight tests; `StorageTest` passes `conflictAFriendKeepsTheLosersFactsAndAFactEditedLaterOnTheLosingPhone` and `conflictAnOlderCopyWhoseOnlyNewsIsAFactRewordingStillGetsWritten`; `DetailScreenTest` passes `aFactIsAddedWithASuggestedLabelAndUndoes`, `aFactWithoutTextIsNotSaved`, `tappingAFactEditsItInPlaceAndUndoPutsTheOldWordingBack`, `aFactRowIsOneTalkBackStopThatSaysItsDayLabelAndText`, `twoFactsWithOneLabelHaveRemoveButtonsTalkBackCanTellApart`, `emptyingAFactsTextOffersRemoveAndUndoBringsItBack`, `removingTheOnlyFactSticksOnDisk` and `removingAFactActsAtOnceAndUndoPutsItBackInItsPlace`; `HomeModelTest` passes `searchFindsWhoAFactIsAbout`.
 
@@ -3189,7 +3209,7 @@ Roadmap phase P3 (`docs/roadmap-2026-12-11.md`): what the app knows about a pers
 
 **Why:** The owner chose a timeline merged on screen over one stored entry list (2026-12-14): nothing is migrated, and forgetmenot backups keep importing as they are. Gift ideas stay in their own card: they are a list of ideas, not things that happened.
 
-**Evidence:** `TIMELINE_SHOWN` (`DetailFormat.kt:31`), `TimeRange` (`DetailFormat.kt:34`), `TimelineKind` (`DetailFormat.kt:37`), `TimelineEntry` (`DetailFormat.kt:76`), `timelineOf()` (`DetailFormat.kt:91`) and `isPastEvent()` (`DetailFormat.kt:121`); `TimelineCard()` (`DetailScreen.kt:540`) and `ReachOutRow()` (`DetailScreen.kt:591`); the dates card leaving past one-offs out (`DetailScreen.kt:428`).
+**Evidence:** `TIMELINE_SHOWN` (`DetailFormat.kt:31`), `TimeRange` (`DetailFormat.kt:34`), `TimelineKind` (`DetailFormat.kt:37`), `TimelineEntry` (`DetailFormat.kt:76`), `timelineOf()` (`DetailFormat.kt:91`) and `isPastEvent()` (`DetailFormat.kt:121`); `TimelineCard()` (`DetailScreen.kt:544`) and `ReachOutRow()` (`DetailScreen.kt:595`); the dates card leaving past one-offs out (`DetailScreen.kt:430`).
 
 **Acceptance:** `DetailFormatTest` passes `theTimelineMergesReachOutsNotesAndPastOneOffsNewestFirst`, `theTimelineNarrowsByKindAndByRange` and `aOneOffIsPastOnlyFromTheDayAfter`; `DetailScreenTest` passes `timelineNewestFirstCappedAtTwentyWithKindsAndHow`, `theTimelineMergesKindsAndTheKindChipsNarrowIt`, `theKindAndRangeChipsAreTwoLabelledGroups`, `anEmptyTimelineSaysNothingIsLogged` and `anEmptyTimelineNamesTheChipThatEmptiedIt`.
 
@@ -3201,7 +3221,7 @@ Roadmap phase P3 (`docs/roadmap-2026-12-11.md`): what the app knows about a pers
 
 **Why:** The owner chose the backup route (2026-12-14). A forgetmenot backup holds every record with its photo inline, and import already read it, so no new import code was needed; forgetmenot keeps working on its own folder.
 
-**Evidence:** `PLAIN_FOLDER_STEPS` (`VaultSheets.kt:598`), shown by `FolderStateSheet()` (`VaultSheets.kt:608`).
+**Evidence:** `PLAIN_FOLDER_STEPS` (`VaultSheets.kt:600`), shown by `FolderStateSheet()` (`VaultSheets.kt:610`).
 
 **Acceptance:** `VaultSessionTest` passes `aForgetmenotBackupImportsIntoTheVaultEncrypted`; `VaultStepsTest` passes `aPlainFolderSaysWhyAndOffersAnother`.
 

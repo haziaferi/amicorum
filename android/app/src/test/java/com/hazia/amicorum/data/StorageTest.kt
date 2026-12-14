@@ -310,6 +310,30 @@ open class StorageTest {
         assertEquals(0, r.pending.size)
     }
 
+    // A read that fails this time is not an absent file: the copy is neither adopted over the
+    // record it could not read nor deleted unmerged, and the next scan settles it.
+    @Test fun conflictAFailedReadLeavesTheCopyForTheNextScan() = runBlocking {
+        put("friend_index.json", listOf("f1"))
+        put("friends/f1.json", friend("f1", "name" to "current", "updatedAt" to 300))
+        put(conflict("f1"), friend("f1", "name" to "stale", "updatedAt" to 200))
+        put("friend_index.sync-conflict-20261012-101500-ABCDEFG.json", listOf("f2"))
+        put("friends/f2.json", friend("f2"))
+        store.put(Keys.FRIEND_INDEX, json(listOf("f1")))
+        fs.readFileFaults["friends/f1.json"] = FolderError.READ_FAILED
+        fs.readFileFaults["friend_index.sync-conflict-20261012-101500-ABCDEFG.json"] = FolderError.READ_FAILED
+        val r = conflicts.check()
+        assertEquals(0, r.autoResolved)
+        assertEquals("current", name(onDisk("friends/f1.json")))
+        assertTrue(conflict("f1") in fs.disk)
+        assertTrue("friend_index.sync-conflict-20261012-101500-ABCDEFG.json" in fs.disk)
+
+        fs.readFileFaults.clear()
+        conflicts.check()
+        assertEquals("current", name(onDisk("friends/f1.json")))
+        assertEquals("stale", name(onDisk("friends/f1.lost-200.json")))
+        assertEquals(listOf("f1", "f2"), ids(onDisk("friend_index.json")))
+    }
+
     @Test fun conflictIndexCopiesAreMergedAndRecordsTheyBringInAreLoaded() = runBlocking {
         store.put(Keys.FRIEND_INDEX, json(listOf("f1")))
         put("friend_index.json", listOf("f1"))

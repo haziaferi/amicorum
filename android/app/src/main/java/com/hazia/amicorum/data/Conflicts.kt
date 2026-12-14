@@ -2,8 +2,10 @@ package com.hazia.amicorum.data
 
 import com.hazia.amicorum.domain.Keys
 import com.hazia.amicorum.domain.isValidId
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -97,6 +99,24 @@ class Conflicts(private val store: CachedStore, private val records: Records) {
     private suspend fun scanDir(subpath: String): List<String> =
         try { store.fsReaddir(subpath) } catch (e: Exception) { emptyList() } // not there yet, or no folder chosen
 
+    /** A read that failed this time (an I/O error, the folder gone for a moment): left for the next scan. */
+    private class ReadLater : Exception()
+
+    /**
+     * The file, or null when it is absent, not JSON, or another vault's ([store]'s
+     * isOtherVaultsFile tells those apart). A failed read is none of those: read as absent, a
+     * conflict copy would be adopted over the record it could not read, or deleted unmerged.
+     */
+    private suspend fun readSettled(path: String): JsonElement? = try {
+        store.readFileStrict(path)?.takeUnless { it is JsonNull }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: FolderException) {
+        if (e.code == FolderError.OTHER_KEY) null else throw ReadLater()
+    } catch (e: Exception) {
+        null // truncated or not JSON: nothing to salvage
+    }
+
     private suspend fun hydrate(kind: RecordKind, record: JsonObject): JsonElement =
         if (kind == RecordKind.FRIEND) store.hydrateAvatar(record) ?: record else record
 
@@ -129,8 +149,9 @@ class Conflicts(private val store: CachedStore, private val records: Records) {
                 val id = c.base
                 val conflictPath = "${kind.dir}/$name"
                 if (!isValidId(id)) { store.fsDelete(conflictPath); continue } // not one of ours
-                val conflicting = store.readFileJson(conflictPath) as? JsonObject
-                val canonical = store.readFileJson("${kind.dir}/$id.json") as? JsonObject
+                val (conflicting, canonical) = try {
+                    readSettled(conflictPath) as? JsonObject to readSettled("${kind.dir}/$id.json") as? JsonObject
+                } catch (e: ReadLater) { continue }
 
                 if (conflicting == null) {
                     // Another vault's copy waits for that vault's key; anything else is beyond salvage.
@@ -187,7 +208,7 @@ class Conflicts(private val store: CachedStore, private val records: Records) {
         for (indexName in RecordKind.entries.map { it.index } + "settings") {
             val kind = RecordKind.entries.firstOrNull { it.index == indexName }
             for ((conflictName, _) in rootConflicts.filter { it.second.base.lowercase() == indexName }) {
-                val conflicting = store.readFileJson(conflictName)
+                val conflicting = try { readSettled(conflictName) } catch (e: ReadLater) { continue }
                 if (conflicting == null && store.isOtherVaultsFile(conflictName)) continue
                 if (kind != null && conflicting is JsonArray) mergeIndex(kind, conflicting, touched)
                 store.fsDelete(conflictName)

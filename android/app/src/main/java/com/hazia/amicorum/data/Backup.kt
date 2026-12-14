@@ -36,7 +36,7 @@ sealed interface ImportCheck {
     data class Ready(val data: Map<String, JsonElement>) : ImportCheck
     /** "This backup is from a newer Amicorum — update the app first". */
     data object Newer : ImportCheck
-    /** "That file doesn't look like a Amicorum backup". */
+    /** "That file doesn't look like an Amicorum backup". */
     data object NotABackup : ImportCheck
     /** "That backup file looks corrupted or tampered with — nothing was imported". */
     data object Corrupt : ImportCheck

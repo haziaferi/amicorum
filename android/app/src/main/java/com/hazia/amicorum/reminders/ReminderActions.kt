@@ -6,7 +6,11 @@ import com.hazia.amicorum.data.StartResult
 import com.hazia.amicorum.domain.SNOOZE_DAYS
 import com.hazia.amicorum.domain.addContact
 import com.hazia.amicorum.domain.isoTimestamp
+import com.hazia.amicorum.domain.latestContact
 import com.hazia.amicorum.domain.localDateISO
+import com.hazia.amicorum.domain.parseInstant
+import com.hazia.amicorum.widget.WidgetTick
+import java.time.Duration
 import com.hazia.amicorum.ui.sheets.EntryList
 import com.hazia.amicorum.ui.sheets.RecentChanges
 import com.hazia.amicorum.ui.sheets.undoAddedEntry
@@ -56,7 +60,15 @@ object ReminderActions {
         val out = when (action) {
             ReminderAction.LOGGED, ReminderAction.WISHED -> {
                 // A grouped nudge has no one friend to log; it never carries this button.
-                val f = ids.singleOrNull()?.let(records::getFriend) ?: return ActionOutcome.NothingToDo
+                // An archived friend is in no reminder (R10): a nudge posted before the archive
+                // does nothing, as the widget tick does.
+                val f = ids.singleOrNull()?.let(records::getFriend)?.takeIf { !it.archived } ?: return ActionOutcome.NothingToDo
+                // A second press while the first waited out the cold load is the same one again.
+                val last = parseInstant(latestContact(f)?.date)
+                if (last != null && Duration.between(last, now.toInstant()).abs() < WidgetTick.DUPLICATE_WINDOW) {
+                    records.store.flushWrites()
+                    return ActionOutcome.Logged(f.name)
+                }
                 val (updated, entry) = addContact(f, isoTimestamp(now.toInstant()))
                 records.saveFriend(updated) // saves, reschedules, pushes widgets
                 // On Settings → Recent changes, as logContactQuick() put it; the system toast has
@@ -67,7 +79,7 @@ object ReminderActions {
             ReminderAction.LATER -> {
                 // That friend's next nudge waits SNOOZE_DAYS, without touching the cadence.
                 val until = localDateISO(now.plusDays(SNOOZE_DAYS.toLong()))
-                val friends = ids.mapNotNull(records::getFriend)
+                val friends = ids.mapNotNull(records::getFriend).filter { !it.archived }
                 if (friends.isEmpty()) return ActionOutcome.NothingToDo
                 for (f in friends) records.saveFriend(f.copy(snoozedUntil = until), skipSync = true)
                 records.rescheduleReminders()

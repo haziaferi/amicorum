@@ -160,6 +160,20 @@ class VaultStepsTest {
         compose.onNodeWithTag("vault-passphrase").assertIsFocused()
     }
 
+    // A key copied and then abandoned (the sheet closed) opens nothing and is not left on the clipboard.
+    @Test fun closingTheStepsTakesACopiedKeyOffTheClipboard() {
+        show(session())
+        startNew()
+        choosePassphrase("blue kettle moss river")
+        val key = shownKey()
+        compose.onNodeWithTag("vault-copy").performClick()
+        val cm = org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.content.ClipboardManager::class.java)
+        assertEquals(key, cm.primaryClip!!.getItemAt(0).text.toString().filter { it.isLetterOrDigit() })
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.settle()
+        assertTrue(cm.primaryClip == null || cm.primaryClip!!.itemCount == 0 || cm.primaryClip!!.getItemAt(0).text.isNullOrEmpty())
+    }
+
     @Test fun showingTheKeyAgainKeepsTheSameKey() {
         show(session())
         startNew()

@@ -1,6 +1,7 @@
 package com.hazia.amicorum.ui.screens.settings
 
 import com.hazia.amicorum.data.Backup
+import com.hazia.amicorum.data.Closed
 import com.hazia.amicorum.data.ExportResult
 import com.hazia.amicorum.data.ImportCheck
 import com.hazia.amicorum.data.PendingGrant
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 
 /** Export and import in a read-only session (I6): neither would reach the folder. */
 private const val READ_ONLY_BACKUP = "Your sync folder couldn’t be read — restart the app, then try again"
+internal const val SHUT_BACKUP = "Open your data on the home screen first, then try again"
 
 /**
  * What the Settings rows do, apart from drawing: the two switches, backup export and import, and
@@ -24,6 +26,8 @@ class SettingsActions(
     private val records: Records,
     private val session: SyncSession,
     private val backup: Backup,
+    /** Why the data is shut, if it is (SPEC R45); the backup cannot be made or brought in then (R43). */
+    private val closed: () -> Closed? = { null },
 ) {
     /** Quiet mode tears down or rebuilds every pending alarm (gated on I6 by Records). */
     fun toggleQuiet() {
@@ -38,6 +42,8 @@ class SettingsActions(
     }
 
     suspend fun export() {
+        // A shut vault reads as no folder; "choose a sync folder" would send the user the wrong way.
+        if (closed() != null) { Toaster.show(SHUT_BACKUP); return }
         Toaster.show(
             when (val r = backup.export()) {
                 is ExportResult.Saved -> "Backup saved to ${r.folderName ?: "your sync folder"}/backups/${r.fileName}"
@@ -57,12 +63,15 @@ class SettingsActions(
         when (check) {
             ImportCheck.Encrypted -> Toaster.show("This backup is locked with another folder’s key, or its file was renamed — nothing was imported")
             ImportCheck.Newer -> Toaster.show("This backup is from a newer Amicorum — update the app first")
-            ImportCheck.NotABackup -> Toaster.show("That file doesn’t look like a Amicorum backup")
+            ImportCheck.NotABackup -> Toaster.show("That file doesn’t look like an Amicorum backup")
             ImportCheck.Corrupt -> Toaster.show("That backup file looks corrupted or tampered with — nothing was imported")
             ImportCheck.Unreadable -> Toaster.show("Could not read that file")
             is ImportCheck.Ready -> {
                 // Asked before the question: a read-only session would replace only the cache.
                 if (records.store.writesBlocked) { Toaster.show(READ_ONLY_BACKUP); return false }
+                // Shut, the import would reach memory only, and opening the data reloads the
+                // folder over it. (With no folder yet it is kept: setup writes it out.)
+                if (closed() != null) { Toaster.show(SHUT_BACKUP); return false }
                 if (!ask.confirm("Replace this device’s data?", "Everything here is replaced by the backup. This can’t be undone.", "Replace")) return false
                 try { backup.apply(check.data) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     Toaster.show("Could not read that file")

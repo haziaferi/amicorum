@@ -48,6 +48,25 @@ class BackupAndRecordsTest {
         assertEquals("a backup is self-contained", "data:image/jpeg;base64,QUJD", f["avatar"]!!.jsonPrimitive.content)
     }
 
+    // A cadence under a day ("0.5" from another writer) is no cadence: read as the default, and
+    // the next save leaves it out rather than writing a 0 that the app's own backup refuses.
+    @Test fun aCadenceUnderADayIsReadAsNoneAndTheBackupStillImports() = runBlocking {
+        store.write(Keys.FRIEND_INDEX, parseJson("""["f1","f2"]"""))
+        store.write(Keys.friend("f1"), parseJson("""{"id":"f1","name":"Ann","cadenceDays":0.5}"""))
+        store.write(Keys.friend("f2"), parseJson("""{"id":"f2","name":"Bo","cadenceDays":"abc"}"""))
+        assertNull(records.getFriend("f1")!!.cadenceDays)
+        records.saveFriend(records.getFriend("f1")!!.copy(name = "Ann B"))
+        records.saveFriend(records.getFriend("f2")!!.copy(name = "Bo B"))
+        assertFalse("cadenceDays" in store.read(Keys.friend("f1"))!!.jsonObject)
+        assertFalse("cadenceDays" in store.read(Keys.friend("f2"))!!.jsonObject)
+        // A real cadence is written as it was.
+        records.saveFriend(records.getFriend("f1")!!.copy(cadenceDays = 14))
+        assertEquals("14", store.read(Keys.friend("f1"))!!.jsonObject["cadenceDays"]!!.jsonPrimitive.content)
+        store.flushWrites()
+        val text = fs.disk.getValue("backups/" + (backup.export() as ExportResult.Saved).fileName)
+        assertTrue(backup.parse(text) is ImportCheck.Ready)
+    }
+
     @Test fun exportRefusesWithoutAFolder() = runBlocking {
         fs.picked = false
         assertEquals(ExportResult.NoFolder, backup.export())

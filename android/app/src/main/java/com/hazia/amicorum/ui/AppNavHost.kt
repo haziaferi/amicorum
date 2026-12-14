@@ -65,7 +65,13 @@ fun AppNavHost(
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         NavHost(navController = navController, startDestination = HomeRoute) {
             composable<HomeRoute> { com.hazia.amicorum.ui.screens.home.HomeDestination(navController) }
-            composable<SettingsRoute> { SettingsDestination(onBack = { navController.popBackStack() }, onGoHome = { navController.popBackStack(HomeRoute, inclusive = false) }) }
+            // Back pops only while Settings is on top: a second tap during the exit would pop home.
+            composable<SettingsRoute> { entry ->
+                SettingsDestination(
+                    onBack = { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() },
+                    onGoHome = { navController.popBackStack(HomeRoute, inclusive = false) },
+                )
+            }
             composable<FriendRoute> { entry -> com.hazia.amicorum.ui.screens.detail.FriendDestination(navController, entry) }
             composable<GroupsRoute> { entry -> GroupsDestination(navController, entry) }
             composable<GroupDetailRoute> { entry -> GroupDetailDestination(navController, entry) }

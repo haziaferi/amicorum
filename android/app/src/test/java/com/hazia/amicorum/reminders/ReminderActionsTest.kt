@@ -86,6 +86,27 @@ class ReminderActionsTest {
         assertEquals(0, reschedules)
     }
 
+    // The press waits out a cold load with the nudge still up: a second press is the same one.
+    @Test fun aSecondPressWithinAMinuteDoesNotLogTwice() = runBlocking {
+        assertEquals(ActionOutcome.Logged("Ana"), run(ReminderAction.LOGGED, "f1"))
+        assertEquals(ActionOutcome.Logged("Ana"), ReminderActions.perform(ready, records, ReminderAction.LOGGED, listOf("f1"), now.plusSeconds(20)))
+        assertEquals(1, records.getFriend("f1")!!.contacts.size)
+        // A press a day later is a new reach-out.
+        ReminderActions.perform(ready, records, ReminderAction.LOGGED, listOf("f1"), now.plusDays(1))
+        assertEquals(2, records.getFriend("f1")!!.contacts.size)
+    }
+
+    // R10: an archived friend is in no reminder; a nudge posted before the archive does nothing.
+    @Test fun aNudgeForAFriendArchivedSinceDoesNothing() = runBlocking {
+        records.saveFriend(records.getFriend("f1")!!.copy(archived = true))
+        reschedules = 0
+        assertEquals(ActionOutcome.NothingToDo, run(ReminderAction.LOGGED, "f1"))
+        assertEquals(ActionOutcome.NothingToDo, run(ReminderAction.LATER, "f1"))
+        assertTrue(records.getFriend("f1")!!.contacts.isEmpty())
+        assertEquals(null, records.getFriend("f1")!!.snoozedUntil)
+        assertEquals(0, reschedules)
+    }
+
     @Test fun nothingIsEditedBeforeTheColdStartLoadCompletes() = runBlocking {
         val pending = CompletableDeferred<StartResult>()
         val job = async(start = CoroutineStart.UNDISPATCHED) {
