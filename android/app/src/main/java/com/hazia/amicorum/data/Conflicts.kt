@@ -17,7 +17,7 @@ import kotlinx.serialization.json.JsonPrimitive
 //   - settings.json and avatar .b64 copies: low stakes, the conflict copy is dropped.
 //   - friend/tag/group records: the newer updatedAt wins and the loser is kept beside it; the
 //     user picks only when the stamps cannot decide. Either way a friend keeps both sides'
-//     reach-outs, notes, dates and gifts.
+//     reach-outs, notes, dates, gifts and facts.
 
 /**
  * Every record type in [StoragePaths.RECORD_DIRS] and every index needs an entry here, or its
@@ -59,29 +59,38 @@ private data class ConflictName(val base: String, val ext: String)
 private fun conflictOf(name: String): ConflictName? =
     CONFLICT_RE.matchEntire(name)?.let { ConflictName(it.groupValues[1], it.groupValues[2].lowercase()) }
 
-/** The lists on a friend that only grow, one entry with its own id at a time (domain/Merge.kt). */
-private val FRIEND_LOGS = listOf("contacts", "notes", "dates", "gifts")
+/** The lists on a friend that grow one entry with its own id at a time (domain/Merge.kt). */
+private val FRIEND_LOGS = listOf("contacts", "notes", "dates", "gifts", "facts")
 
 private fun entryId(e: JsonElement): String = (e as? JsonObject)?.get("id").str() ?: ""
 
+private fun learned(e: JsonElement): String = (e as? JsonObject)?.get("learned").str() ?: ""
+
 /**
  * mergeFriendLogs() on the JSON: [winner]'s fields, plus every entry of [other]'s logs that the
- * winner lacks, by id. Done on the raw records so the entries keep fields the models drop.
+ * winner lacks, by id. Done on the raw records so the entries keep fields the models drop. A fact
+ * on both sides keeps the copy written on the later day, so an edit made only on the phone whose
+ * record lost is not undone by the winner's older wording; on the same day the winner's stays.
  */
 internal fun mergeFriendLogsJson(winner: JsonObject, other: JsonObject?): JsonObject {
     if (other == null) return winner
     val out = LinkedHashMap<String, JsonElement>(winner)
     for (field in FRIEND_LOGS) {
-        val mine = winner[field].asArray()
+        var mine = winner[field].asArray()
+        val theirs = other[field].asArray()
+        if (field == "facts") {
+            val newer = theirs.associateBy(::entryId)
+            mine = mine.map { e -> newer[entryId(e)]?.takeIf { learned(it) > learned(e) } ?: e }
+        }
         val have = mine.mapTo(HashSet(), ::entryId)
-        val extra = other[field].asArray().filter { entryId(it).let { id -> id.isNotEmpty() && id !in have } }
-        if (extra.isNotEmpty()) out[field] = JsonArray(mine + extra)
+        val extra = theirs.filter { entryId(it).let { id -> id.isNotEmpty() && id !in have } }
+        if (extra.isNotEmpty() || mine != winner[field].asArray()) out[field] = JsonArray(mine + extra)
     }
     return JsonObject(out)
 }
 
-/** True when merging added something, so the merged copy has to be written. */
-internal fun logsDifferJson(a: JsonObject, b: JsonObject): Boolean = FRIEND_LOGS.any { a[it].asArray().size != b[it].asArray().size }
+/** True when merging changed something, so the merged copy has to be written. */
+internal fun logsDifferJson(a: JsonObject, b: JsonObject): Boolean = FRIEND_LOGS.any { a[it].asArray() != b[it].asArray() }
 
 class Conflicts(private val store: CachedStore, private val records: Records) {
 

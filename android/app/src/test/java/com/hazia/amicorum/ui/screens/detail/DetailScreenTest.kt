@@ -380,17 +380,19 @@ class DetailScreenTest {
         compose.onAllNodesWithText("Next nudge after", substring = true).assertCountEquals(0)
     }
 
-    // ── reach-out history ────────────────────────────────────────────────────
+    // ── timeline: reach-outs ─────────────────────────────────────────────────
 
-    @Test fun historyNewestFirstCappedAtEightWithKindsAndHow() {
-        val contacts = (1..10).map { Contact("c$it", "2026-09-%02dT10:00:00.000Z".format(it), if (it == 10) "call" else null) }
+    @Test fun timelineNewestFirstCappedAtTwentyWithKindsAndHow() {
+        val contacts = (1..23).map { Contact("c$it", "2026-09-%02dT10:00:00.000Z".format(it), if (it == 23) "call" else null) }
         seed(ana.copy(contacts = contacts))
         show()
-        assertEquals(8, texts(DetailTags.HISTORY_DATE).size)
-        assertTrue(texts(DetailTags.HISTORY_DATE).first().startsWith(shortDate("2026-09-10T10:00:00.000Z", now)))
-        compose.onNodeWithText("and 2 earlier").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Call on ${shortDate("2026-09-10T10:00:00.000Z", now)}. Change").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Say how you reached out on ${shortDate("2026-09-09T10:00:00.000Z", now)}").performClick()
+        assertEquals(20, texts(DetailTags.HISTORY_DATE).size)
+        assertTrue(texts(DetailTags.HISTORY_DATE).first().startsWith(shortDate("2026-09-23T10:00:00.000Z", now)))
+        compose.onNodeWithText("Show 3 earlier").performScrollTo().performClick()
+        assertEquals(23, texts(DetailTags.HISTORY_DATE).size)
+        compose.onAllNodesWithTag(DetailTags.TIMELINE_MORE).assertCountEquals(0)
+        compose.onNodeWithContentDescription("Call on ${shortDate("2026-09-23T10:00:00.000Z", now)}. Change").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Say how you reached out on ${shortDate("2026-09-09T10:00:00.000Z", now)}").performScrollTo().performClick()
         compose.onNodeWithText("How did you reach out?").assertIsDisplayed()
         compose.onNodeWithText("Met up").performClick()
         compose.settle()
@@ -432,7 +434,177 @@ class DetailScreenTest {
         seed(ana.copy(notes = listOf(Note("n3", "2025-03-02T10:00:00.000Z", "Last year"))))
         show()
         compose.onNodeWithText("This month").performClick()
+        compose.onNodeWithText("Nothing here in this range yet.").assertIsDisplayed()
+    }
+
+    @Test fun anEmptyTimelineNamesTheChipThatEmptiedIt() {
+        seed(ana.copy(notes = listOf(Note("n3", "2025-03-02T10:00:00.000Z", "Last year"))))
+        show()
+        // Only the kind narrows it: "All time" is no range to blame.
+        compose.onNodeWithText("Events").performClick()
+        compose.onNodeWithText("No past dates yet.").assertIsDisplayed()
+        compose.onNodeWithText("Reach-outs").performClick()
+        compose.onNodeWithText("No reach-outs yet.").assertIsDisplayed()
+        // Both narrow it.
+        compose.onNodeWithText("Notes").performClick()
+        compose.onNodeWithText("This month").performClick()
         compose.onNodeWithText("No notes in this range yet.").assertIsDisplayed()
+    }
+
+    @Test fun twoFactsWithOneLabelHaveRemoveButtonsTalkBackCanTellApart() {
+        seed(ana.copy(facts = listOf(
+            com.hazia.amicorum.domain.Fact("k1", "Kids", "Leo, 6"),
+            com.hazia.amicorum.domain.Fact("k2", "Kids", "Mia, 3"),
+        )))
+        show()
+        compose.onNodeWithContentDescription("Remove Kids: Mia, 3").performClick()
+        assertEquals(listOf("k1"), friend().facts.map { it.id })
+    }
+
+    @Test fun emptyingAFactsTextOffersRemoveAndUndoBringsItBack() {
+        seed(ana.copy(facts = listOf(com.hazia.amicorum.domain.Fact("f1", "Job", "Baker"))))
+        show()
+        compose.onNodeWithText("Baker").performClick()
+        compose.onNodeWithTag(com.hazia.amicorum.ui.sheets.FactSheetTags.TEXT).performTextClearance()
+        compose.onNodeWithText("Save").assertDoesNotExist()
+        compose.onNodeWithText("Remove fact").performClick()
+        compose.settle()
+        assertTrue(friend().facts.isEmpty())
+        compose.runOnIdle { tapUndo() }
+        assertEquals(listOf("Baker"), friend().facts.map { it.text })
+    }
+
+    @Test fun theTimelineMergesKindsAndTheKindChipsNarrowIt() {
+        seed(ana.copy(
+            contacts = listOf(Contact("c1", "2026-10-10T10:00:00.000Z")),
+            notes = listOf(Note("n1", "2026-10-12T10:00:00.000Z", "Started at the bakery")),
+            dates = listOf(FriendDate("d1", "Moved to Porto", "2026-10-05"), FriendDate("d2", "Interview", "2026-12-01")),
+        ))
+        show()
+        compose.onNodeWithText("Everything").assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        assertEquals(listOf("Started at the bakery"), texts(DetailTags.NOTE_TEXT))
+        assertEquals(1, texts(DetailTags.HISTORY_DATE).size)
+        // A past one-off is history: on the timeline, out of the dates card; a coming one stays there.
+        assertEquals(listOf("Moved to Porto"), texts(DetailTags.EVENT_LABEL))
+        assertEquals(listOf("Interview"), texts(DetailTags.DATE_LABEL))
+
+        compose.onNodeWithText("Events").performClick()
+        assertEquals(emptyList<String>(), texts(DetailTags.NOTE_TEXT))
+        assertEquals(0, texts(DetailTags.HISTORY_DATE).size)
+        assertEquals(listOf("Moved to Porto"), texts(DetailTags.EVENT_LABEL))
+        compose.onNodeWithContentDescription("Remove Moved to Porto on ${shortDate("2026-10-05T12:00:00", now)}").performClick()
+        assertEquals(listOf("d2"), friend().dates.map { it.id })
+        compose.runOnIdle { tapUndo() }
+        assertEquals(setOf("d1", "d2"), friend().dates.map { it.id }.toSet())
+
+        compose.onNodeWithText("Reach-outs").performClick()
+        assertEquals(1, texts(DetailTags.HISTORY_DATE).size)
+        assertEquals(emptyList<String>(), texts(DetailTags.EVENT_LABEL))
+    }
+
+    @Test fun theKindAndRangeChipsAreTwoLabelledGroups() {
+        seed(ana)
+        show()
+        compose.onNodeWithText(TIMELINE_KIND_LABEL).assertExists()
+        compose.onNodeWithText(TIMELINE_RANGE_LABEL).assertExists()
+        for ((tag, chips) in listOf(
+            DetailTags.KIND_CHIPS to TimelineKind.entries.map { it.label },
+            DetailTags.RANGE_CHIPS to TimeRange.entries.map { it.label },
+        )) {
+            compose.onNodeWithTag(tag).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
+            val inGroup = compose.onAllNodes(androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag(tag)) and hasText("", substring = true))
+                .fetchSemanticsNodes().flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }.map { it.text }
+            assertEquals(tag, chips, inGroup)
+        }
+    }
+
+    @Test fun anEmptyTimelineSaysNothingIsLogged() {
+        seed(ana)
+        show()
+        compose.onNodeWithText("Nothing logged yet.").assertIsDisplayed()
+    }
+
+    // ── facts ────────────────────────────────────────────────────────────────
+
+    @Test fun aFactIsAddedWithASuggestedLabelAndUndoes() {
+        seed(ana)
+        show()
+        compose.onNodeWithText("Add what you know: job, pets, allergies…").performClick()
+        compose.onNodeWithText("Allergies").performClick()
+        compose.onNodeWithTag(com.hazia.amicorum.ui.sheets.FactSheetTags.TEXT).performTextInput("Peanuts")
+        compose.onNodeWithText("Save").performClick()
+        compose.settle()
+        val fact = friend().facts.single()
+        assertEquals("Allergies" to "Peanuts", fact.label to fact.text)
+        assertEquals("2026-10-19", fact.learned)
+        assertEquals("Added “Allergies”", toastText())
+        compose.onNodeWithText("Peanuts").assertIsDisplayed()
+        compose.onNodeWithText("Add a fact").assertIsDisplayed()
+        compose.runOnIdle { tapUndo() }
+        assertTrue(friend().facts.isEmpty())
+    }
+
+    @Test fun aFactWithoutTextIsNotSaved() {
+        seed(ana)
+        show()
+        compose.onNodeWithText("Add what you know: job, pets, allergies…").performClick()
+        compose.onNodeWithText("Job").performClick()
+        compose.onNodeWithText("Save").performClick()
+        compose.settle()
+        assertTrue(friend().facts.isEmpty())
+    }
+
+    @Test fun tappingAFactEditsItInPlaceAndUndoPutsTheOldWordingBack() {
+        seed(ana.copy(facts = listOf(
+            com.hazia.amicorum.domain.Fact("f1", "Job", "Baker", "2025-01-01"),
+            com.hazia.amicorum.domain.Fact("f2", "Pets", "A cat, Miso", "2025-01-01"),
+        )))
+        show()
+        compose.onNodeWithText("Baker").performClick()
+        compose.onNodeWithText("Edit fact").assertIsDisplayed()
+        compose.onNodeWithTag(com.hazia.amicorum.ui.sheets.FactSheetTags.TEXT).performTextClearance()
+        compose.onNodeWithTag(com.hazia.amicorum.ui.sheets.FactSheetTags.TEXT).performTextInput("Head baker")
+        compose.onNodeWithText("Save").performClick()
+        compose.settle()
+        assertEquals(listOf("Head baker", "A cat, Miso"), friend().facts.map { it.text })
+        assertEquals("2026-10-19", friend().facts[0].learned)
+        compose.runOnIdle { tapUndo() }
+        assertEquals(listOf("Baker", "A cat, Miso"), friend().facts.map { it.text })
+    }
+
+    @Test fun aFactRowIsOneTalkBackStopThatSaysItsDayLabelAndText() {
+        seed(ana.copy(facts = listOf(com.hazia.amicorum.domain.Fact("f1", "Job", "Baker", "2025-03-02"))))
+        show()
+        // A fact from an earlier year shows its year ("2 Mar 2025", in the locale's order).
+        val day = shortDate("2025-03-02T12:00:00", now)
+        assertTrue(day, day.contains("2025"))
+        val row = compose.onNodeWithTag(DetailTags.FACT_ROW).fetchSemanticsNode()
+        val said = row.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
+        assertEquals(listOf("Job · $day", "Baker"), said)
+        assertTrue("the row itself is what TalkBack activates", row.config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick))
+    }
+
+    @Test fun removingTheOnlyFactSticksOnDisk() {
+        seed(ana.copy(facts = listOf(com.hazia.amicorum.domain.Fact("f1", "Job", "Baker"))))
+        show()
+        compose.onNodeWithContentDescription("Remove Job: Baker").performClick()
+        kotlinx.coroutines.runBlocking { env.store.flushWrites() }
+        assertTrue(friend().facts.isEmpty())
+        assertFalse("the file no longer holds it", onDisk()!!.contains("Baker"))
+    }
+
+    @Test fun removingAFactActsAtOnceAndUndoPutsItBackInItsPlace() {
+        seed(ana.copy(facts = listOf(
+            com.hazia.amicorum.domain.Fact("f1", "Job", "Baker"),
+            com.hazia.amicorum.domain.Fact("f2", "Pets", "A cat, Miso"),
+            com.hazia.amicorum.domain.Fact("f3", "Food", "No coriander"),
+        )))
+        show()
+        compose.onNodeWithContentDescription("Remove Pets: A cat, Miso").performClick()
+        assertEquals(listOf("f1", "f3"), friend().facts.map { it.id })
+        assertEquals("Removed “Pets” for Ana María", RecentChanges.changes.value.first().label)
+        compose.runOnIdle { tapUndo() }
+        assertEquals(listOf("f1", "f2", "f3"), friend().facts.map { it.id })
     }
 
     @Test fun addNoteOpensTheNoteSheet() {

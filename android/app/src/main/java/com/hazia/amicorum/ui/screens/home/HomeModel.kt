@@ -51,12 +51,14 @@ sealed interface HomeContent {
 }
 
 /**
- * Case and accents folded, so "zoe" finds "Zoë"; a note or a tag name can match as well as the
- * name. [query] is already folded and trimmed.
+ * Case and accents folded, so "zoe" finds "Zoë"; a note, a fact (its label or text) or a tag name
+ * can match as well as the name, so "peanut" or "baker" finds whoever it was written about.
+ * [query] is already folded and trimmed.
  */
 fun matchesQuery(f: Friend, query: String, tagName: (String) -> String?): Boolean =
     foldText(f.name).contains(query) ||
         f.notes.any { foldText(it.text).contains(query) } ||
+        f.facts.any { foldText(it.label).contains(query) || foldText(it.text).contains(query) } ||
         f.tags.any { foldText(tagName(it)).contains(query) }
 
 /**

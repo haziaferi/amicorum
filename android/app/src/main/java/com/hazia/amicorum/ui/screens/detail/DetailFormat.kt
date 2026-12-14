@@ -4,6 +4,8 @@ import android.text.format.DateFormat
 import com.hazia.amicorum.domain.CADENCE_PRESETS
 import com.hazia.amicorum.domain.CONTACT_KINDS
 import com.hazia.amicorum.domain.Contact
+import com.hazia.amicorum.domain.FACT_NO_LABEL
+import com.hazia.amicorum.domain.Fact
 import com.hazia.amicorum.domain.cadenceOf
 import com.hazia.amicorum.domain.isPaused
 import com.hazia.amicorum.domain.plural
@@ -15,6 +17,7 @@ import com.hazia.amicorum.domain.fmtRelative
 import com.hazia.amicorum.domain.latestContact
 import com.hazia.amicorum.domain.nextYearlyOccurrence
 import com.hazia.amicorum.domain.parseInstant
+import java.time.Instant
 import java.time.LocalDate
 import java.time.Year
 import java.time.ZonedDateTime
@@ -24,11 +27,99 @@ import java.util.Locale
 // The text and selection rules of renderDetail() (www/js/screens/detail.js), kept apart from the
 // composables so they can be tested without a layout.
 
-/** Reach-outs listed under "Reach-outs"; the ring and the sort already use them all. */
-const val HISTORY_SHOWN = 8
+/** Timeline entries drawn before "Show N earlier"; the ring and the sort already use them all. */
+const val TIMELINE_SHOWN = 20
 
-/** The notes filter chips (NOTE_FILTERS); the JS default (state.notesFilter) is all time. */
-enum class NoteFilter(val label: String) { MONTH("This month"), YEAR("This year"), ALL("All time") }
+/** The timeline's range chips (the JS's NOTE_FILTERS, now over every entry); all time by default. */
+enum class TimeRange(val label: String) { MONTH("This month"), YEAR("This year"), ALL("All time") }
+
+/** The timeline's kind chips; everything by default. */
+enum class TimelineKind(val label: String) { ALL("Everything"), REACH_OUTS("Reach-outs"), NOTES("Notes"), EVENTS("Events") }
+
+/** A fact's label; one lost on the way in (a broken backup) reads as a note, not a blank line. */
+fun factLabel(fact: Fact): String = fact.label.ifBlank { FACT_NO_LABEL }
+
+/**
+ * "Pets · 14 Dec": the label and the day the fact was last written, so an old one reads as old.
+ * The day is read at local noon, as a past date is on the timeline: a bare date parses as UTC
+ * midnight, which west of UTC is the evening before.
+ */
+fun factHeading(fact: Fact, now: ZonedDateTime): String {
+    val day = fact.learned?.let { shortDate("${it}T12:00:00", now) }.orEmpty()
+    return if (day.isEmpty()) factLabel(fact) else "${factLabel(fact)} · $day"
+}
+
+/**
+ * What an empty timeline says, naming whatever emptied it: nothing logged at all, a kind with
+ * none ("No notes yet."), or a range with none of that kind ("No notes in this range yet.").
+ */
+fun timelineEmptyText(f: Friend, now: ZonedDateTime, kind: TimelineKind, range: TimeRange): String {
+    if (timelineOf(f, now, TimelineKind.ALL, TimeRange.ALL).isEmpty()) return "Nothing logged yet."
+    val what = when (kind) {
+        TimelineKind.ALL -> null
+        TimelineKind.REACH_OUTS -> "No reach-outs"
+        TimelineKind.NOTES -> "No notes"
+        TimelineKind.EVENTS -> "No past dates"
+    }
+    return when {
+        range == TimeRange.ALL && what != null -> "$what yet."
+        what != null -> "$what in this range yet."
+        else -> "Nothing here in this range yet."
+    }
+}
+
+/** The labels over the two chip rows, so the two choices read as two. */
+const val TIMELINE_KIND_LABEL = "Show"
+const val TIMELINE_RANGE_LABEL = "When"
+
+/** One row of a person's timeline, with the moment it sorts by (null sorts last). */
+sealed interface TimelineEntry {
+    val at: Instant?
+
+    data class ReachOut(val contact: Contact, override val at: Instant?) : TimelineEntry
+    data class NoteEntry(val note: Note, override val at: Instant?) : TimelineEntry
+
+    /** A one-off date that has passed: a move, a new job, a first day. */
+    data class Event(val date: FriendDate, override val at: Instant?) : TimelineEntry
+}
+
+/**
+ * The person's timeline (SPEC R48): reach-outs, notes and one-off dates already past, newest
+ * first, narrowed to [kind] and [range]. Nothing is stored for it; it is read from the lists the
+ * record already has. Yearly dates and one-offs from today on stay in the dates card instead.
+ */
+fun timelineOf(f: Friend, now: ZonedDateTime, kind: TimelineKind = TimelineKind.ALL, range: TimeRange = TimeRange.ALL): List<TimelineEntry> {
+    val today = now.toLocalDate()
+    val all = buildList {
+        if (kind == TimelineKind.ALL || kind == TimelineKind.REACH_OUTS) {
+            for (c in f.contacts) add(TimelineEntry.ReachOut(c, parseInstant(c.date, now.zone)))
+        }
+        if (kind == TimelineKind.ALL || kind == TimelineKind.NOTES) {
+            for (n in f.notes) add(TimelineEntry.NoteEntry(n, parseInstant(n.date, now.zone)))
+        }
+        if (kind == TimelineKind.ALL || kind == TimelineKind.EVENTS) {
+            for (d in f.dates) {
+                if (d.yearly) continue
+                val day = runCatching { LocalDate.parse(d.dateISO) }.getOrNull() ?: continue
+                if (day.isBefore(today)) add(TimelineEntry.Event(d, day.atTime(12, 0).atZone(now.zone).toInstant()))
+            }
+        }
+    }
+    return all
+        .sortedWith(compareByDescending<TimelineEntry, Instant?>(nullsFirst()) { it.at })
+        .filter { e ->
+            val d = e.at?.atZone(now.zone)
+            when (range) {
+                TimeRange.ALL -> true
+                TimeRange.YEAR -> d != null && d.year == now.year
+                TimeRange.MONTH -> d != null && d.year == now.year && d.month == now.month
+            }
+        }
+}
+
+/** Whether a one-off date has passed, so it shows on the timeline and no longer in the dates card. */
+fun isPastEvent(d: FriendDate, today: LocalDate): Boolean =
+    !d.yearly && runCatching { LocalDate.parse(d.dateISO) }.getOrNull()?.isBefore(today) == true
 
 /**
  * shortDate(): "12 Oct", or "12 Oct 2024" outside the current year, in the locale's order (the
@@ -83,36 +174,14 @@ fun birthdayIsToday(birthday: String?, today: LocalDate): Boolean {
 
 /**
  * The friend's own dates, soonest first, each with the day it shows: a yearly one its next
- * occurrence, a one-off its own day even once passed. A malformed date sorts last with null.
+ * occurrence, a one-off its own day. A malformed date sorts last with null. The dates card
+ * leaves out one-offs already past, which the timeline shows (isPastEvent()).
  */
 fun sortedDates(f: Friend, now: ZonedDateTime): List<Pair<FriendDate, ZonedDateTime?>> =
     f.dates.map { d ->
         d to if (d.yearly) nextYearlyOccurrence(d.dateISO, now)
         else runCatching { LocalDate.parse(d.dateISO).atTime(9, 0).atZone(now.zone) }.getOrNull()
     }.sortedWith(compareBy(nullsLast()) { it.second })
-
-/** The notes in [filter]'s range, newest first. */
-fun filterNotes(notes: List<Note>, filter: NoteFilter, now: ZonedDateTime): List<Note> {
-    fun local(n: Note) = parseInstant(n.date, now.zone)?.atZone(now.zone)
-    return notes
-        .sortedByDescending { local(it)?.toInstant() }
-        .filter { n ->
-            val d = local(n)
-            when (filter) {
-                NoteFilter.ALL -> true
-                NoteFilter.YEAR -> d != null && d.year == now.year
-                NoteFilter.MONTH -> d != null && d.year == now.year && d.month == now.month
-            }
-        }
-}
-
-/** The reach-outs shown (newest first, at most [HISTORY_SHOWN]) and how many are left out. */
-data class History(val shown: List<Contact>, val earlier: Int)
-
-fun historyOf(f: Friend): History {
-    val all = f.contacts.sortedByDescending { parseInstant(it.date) }
-    return History(all.take(HISTORY_SHOWN), (all.size - HISTORY_SHOWN).coerceAtLeast(0))
-}
 
 /** The label on the Message button: the friend's preferred channel (MESSAGE_CHANNEL_LABEL). */
 fun messageLabel(channel: String?): String = when (channel) {
@@ -137,5 +206,10 @@ object DetailTags {
     const val SNOOZE_CLEAR = "detail-snooze-clear"
     const val HISTORY_DATE = "detail-history-date"
     const val NOTE_TEXT = "detail-note-text"
+    const val EVENT_LABEL = "detail-event-label"
+    const val FACT_ROW = "detail-fact-row"
+    const val TIMELINE_MORE = "detail-timeline-more"
+    const val KIND_CHIPS = "detail-kind-chips"
+    const val RANGE_CHIPS = "detail-range-chips"
     const val INTEGRATIONS = "detail-integrations"
 }

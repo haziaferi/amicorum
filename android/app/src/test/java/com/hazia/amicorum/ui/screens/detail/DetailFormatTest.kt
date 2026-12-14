@@ -79,24 +79,45 @@ class DetailFormatTest {
         assertNull(sorted[3].second)
     }
 
-    @Test fun notesFilterByMonthYearOrAllNewestFirst() {
-        val notes = listOf(
-            Note("n1", "2026-10-02T10:00:00.000Z", "this month"),
-            Note("n2", "2026-03-02T10:00:00.000Z", "this year"),
-            Note("n3", "2025-12-30T10:00:00.000Z", "last year"),
-            Note("n4", "2026-10-18T10:00:00.000Z", "newest"),
-        )
-        assertEquals(listOf("n4", "n1"), filterNotes(notes, NoteFilter.MONTH, now).map { it.id })
-        assertEquals(listOf("n4", "n1", "n2"), filterNotes(notes, NoteFilter.YEAR, now).map { it.id })
-        assertEquals(listOf("n4", "n1", "n2", "n3"), filterNotes(notes, NoteFilter.ALL, now).map { it.id })
+    private fun ids(entries: List<TimelineEntry>) = entries.map {
+        when (it) {
+            is TimelineEntry.ReachOut -> it.contact.id
+            is TimelineEntry.NoteEntry -> it.note.id
+            is TimelineEntry.Event -> it.date.id
+        }
     }
 
-    @Test fun historyShowsTheNewestEightAndCountsTheRest() {
-        val contacts = (1..11).map { Contact("c$it", "2026-09-%02dT10:00:00.000Z".format(it)) }
-        val h = historyOf(Friend(id = "a", contacts = contacts.shuffled()))
-        assertEquals((11 downTo 4).map { "c$it" }, h.shown.map { it.id })
-        assertEquals(3, h.earlier)
-        assertEquals(0, historyOf(Friend(id = "a", contacts = contacts.take(3))).earlier)
+    private val lived = Friend(
+        id = "a",
+        contacts = listOf(Contact("c1", "2026-10-10T10:00:00.000Z"), Contact("c2", "2025-06-01T10:00:00.000Z", "call")),
+        notes = listOf(Note("n1", "2026-10-12T10:00:00.000Z", "Started at the bakery"), Note("n2", "2026-03-02T10:00:00.000Z", "x"), Note("bad", "nope", "y")),
+        dates = listOf(
+            FriendDate("d1", "Moved to Porto", "2026-10-05"),
+            FriendDate("d2", "Interview", "2026-12-01"), // still to come: the dates card's
+            FriendDate("d3", "Today", "2026-10-19"), // today: still the dates card's
+            FriendDate("d4", "Name day", "2000-01-20", yearly = true), // yearly: never history
+        ),
+    )
+
+    @Test fun theTimelineMergesReachOutsNotesAndPastOneOffsNewestFirst() {
+        assertEquals(listOf("n1", "c1", "d1", "n2", "c2", "bad"), ids(timelineOf(lived, now)))
+    }
+
+    @Test fun theTimelineNarrowsByKindAndByRange() {
+        assertEquals(listOf("c1", "c2"), ids(timelineOf(lived, now, TimelineKind.REACH_OUTS)))
+        assertEquals(listOf("n1", "n2", "bad"), ids(timelineOf(lived, now, TimelineKind.NOTES)))
+        assertEquals(listOf("d1"), ids(timelineOf(lived, now, TimelineKind.EVENTS)))
+        assertEquals(listOf("n1", "c1", "d1"), ids(timelineOf(lived, now, range = TimeRange.MONTH)))
+        assertEquals(listOf("n1", "c1", "d1", "n2"), ids(timelineOf(lived, now, range = TimeRange.YEAR)))
+        assertEquals(listOf("c1"), ids(timelineOf(lived, now, TimelineKind.REACH_OUTS, TimeRange.MONTH)))
+    }
+
+    @Test fun aOneOffIsPastOnlyFromTheDayAfter() {
+        val today = now.toLocalDate()
+        assertTrue(isPastEvent(FriendDate("d", "", "2026-10-18"), today))
+        assertFalse(isPastEvent(FriendDate("d", "", "2026-10-19"), today))
+        assertFalse(isPastEvent(FriendDate("d", "", "2026-10-18", yearly = true), today))
+        assertFalse(isPastEvent(FriendDate("d", "", "nope"), today))
     }
 
     @Test fun firstNameIsTheNameUpToTheFirstSpace() {

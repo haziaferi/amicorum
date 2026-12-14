@@ -57,6 +57,13 @@ data class Gift(
     @Serializable(with = JsIsoTimestampSerializer::class) val addedAt: String? = null,
 )
 
+/**
+ * One thing known about a person: [label] says what it is ("Allergies", "Lives in"), [text] the
+ * fact itself. [learned] is the day it was last written (YYYY-MM-DD), so an old fact reads as old.
+ */
+@Serializable
+data class Fact(val id: String = "", val label: String = "", val text: String = "", val learned: String? = null)
+
 @Serializable
 data class Friend(
     val id: String = "",
@@ -87,6 +94,11 @@ data class Friend(
     val contacts: List<Contact> = emptyList(),
     val notes: List<Note> = emptyList(),
     val gifts: List<Gift> = emptyList(),
+    /**
+     * Written even when empty: a save keeps the fields its copy leaves out (Records.mergeOver), so
+     * a list left out while empty would bring the last removed fact back.
+     */
+    val facts: List<Fact> = emptyList(),
     /** Epoch ms; the anchor for a never-logged friend's first nudge. */
     val createdAt: Long? = null,
     /** Epoch ms; decides record conflicts (SPEC §3). */

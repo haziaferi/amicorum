@@ -243,6 +243,34 @@ open class StorageTest {
         assertEquals("stale", name(onDisk("friends/f1.lost-200.json")))
     }
 
+    @Test fun conflictAFriendKeepsTheLosersFactsAndAFactEditedLaterOnTheLosingPhone() = runBlocking {
+        // This phone added "Allergies" and later reworded "Job"; the other phone saved later and wins.
+        put("friends/f1.json", friend("f1", "updatedAt" to 100, "facts" to listOf(
+            mapOf("id" to "j", "label" to "Job", "text" to "Head baker", "learned" to "2026-12-10"),
+            mapOf("id" to "a", "label" to "Allergies", "text" to "Peanuts", "learned" to "2026-12-09"))))
+        put(conflict("f1"), friend("f1", "name" to "newer", "updatedAt" to 200, "facts" to listOf(
+            mapOf("id" to "j", "label" to "Job", "text" to "Baker", "learned" to "2026-11-01"))))
+        store.put(Keys.FRIEND_INDEX, json(listOf("f1")))
+        conflicts.check()
+        val saved = onDisk("friends/f1.json")!!.jsonObject
+        assertEquals("newer", name(saved))
+        val facts = saved["facts"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("j", "a"), facts.map { it["id"]!!.jsonPrimitive.content })
+        assertEquals("Head baker", facts[0]["text"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun conflictAnOlderCopyWhoseOnlyNewsIsAFactRewordingStillGetsWritten() = runBlocking {
+        put("friends/f1.json", friend("f1", "updatedAt" to 300, "facts" to listOf(
+            mapOf("id" to "j", "label" to "Job", "text" to "Baker", "learned" to "2026-11-01"))))
+        put(conflict("f1"), friend("f1", "updatedAt" to 200, "facts" to listOf(
+            mapOf("id" to "j", "label" to "Job", "text" to "Head baker", "learned" to "2026-12-10"))))
+        store.put(Keys.FRIEND_INDEX, json(listOf("f1")))
+        val r = conflicts.check()
+        val text = onDisk("friends/f1.json")!!.jsonObject["facts"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
+        assertEquals("Head baker", text)
+        assertTrue(RecordKind.FRIEND in r.touched)
+    }
+
     @Test fun conflictANewerCopyThatLacksTheOlderOnesNoteStillEndsUpWithIt() = runBlocking {
         put("friends/f1.json", friend("f1", "updatedAt" to 100, "notes" to listOf(mapOf("id" to "n1", "text" to "only here"))))
         put(conflict("f1"), friend("f1", "name" to "newer", "updatedAt" to 200))

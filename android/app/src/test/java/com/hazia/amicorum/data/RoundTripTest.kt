@@ -55,8 +55,8 @@ class RoundTripTest {
         assertEquals("new job", saved["askNext"]!!.jsonPrimitive.content)
         assertEquals("file:avatars/mfr1abc.b64", saved["avatar"]!!.jsonPrimitive.content)
         assertEquals("/9j/4AAQSkZJRgABAQ==", File(root, "avatars/mfr1abc.b64").readText())
-        // Keys keep their places; only the stamp changed.
-        assertEquals(parseJson(File(source, "friends/mfr1abc.json").readText()).jsonObject.keys.toList(), saved.keys.toList())
+        // Keys keep their places; only the stamp changed, and Amicorum's facts list (R47) goes last.
+        assertEquals(parseJson(File(source, "friends/mfr1abc.json").readText()).jsonObject.keys.toList() + "facts", saved.keys.toList())
     }
 
     // friends/mfr3gft.json was written by www/js/storage/records.js with gifts added the way
