@@ -174,6 +174,29 @@ class VaultStepsTest {
         assertTrue(cm.primaryClip == null || cm.primaryClip!!.itemCount == 0 || cm.primaryClip!!.getItemAt(0).text.isNullOrEmpty())
     }
 
+    private fun clipText(): String? = org.robolectric.RuntimeEnvironment.getApplication()
+        .getSystemService(android.content.ClipboardManager::class.java).primaryClip
+        ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.takeIf { it.isNotEmpty() }
+
+    // The app lock takes home, and the steps with it, off the screen: close() never runs.
+    @Test fun aKeyCopiedWhenTheStepsLeaveTheScreenIsTakenOffTheClipboard() {
+        val vault = session()
+        runBlocking { vault.refresh() }
+        var shown by mutableStateOf(true)
+        compose.setThemed {
+            val state by vault.state.collectAsState()
+            if (shown) VaultSteps(vault, state, true, onClosed = {}, chooseFolder = {})
+        }
+        compose.settle()
+        startNew()
+        choosePassphrase("blue kettle moss river")
+        compose.onNodeWithTag("vault-copy").performClick()
+        assertTrue(clipText() != null)
+        shown = false
+        compose.settle()
+        assertEquals(null, clipText())
+    }
+
     @Test fun showingTheKeyAgainKeepsTheSameKey() {
         show(session())
         startNew()

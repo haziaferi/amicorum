@@ -6,11 +6,8 @@ import com.hazia.amicorum.data.StartResult
 import com.hazia.amicorum.domain.SNOOZE_DAYS
 import com.hazia.amicorum.domain.addContact
 import com.hazia.amicorum.domain.isoTimestamp
-import com.hazia.amicorum.domain.latestContact
 import com.hazia.amicorum.domain.localDateISO
-import com.hazia.amicorum.domain.parseInstant
 import com.hazia.amicorum.widget.WidgetTick
-import java.time.Duration
 import com.hazia.amicorum.ui.sheets.EntryList
 import com.hazia.amicorum.ui.sheets.RecentChanges
 import com.hazia.amicorum.ui.sheets.undoAddedEntry
@@ -64,8 +61,7 @@ object ReminderActions {
                 // does nothing, as the widget tick does.
                 val f = ids.singleOrNull()?.let(records::getFriend)?.takeIf { !it.archived } ?: return ActionOutcome.NothingToDo
                 // A second press while the first waited out the cold load is the same one again.
-                val last = parseInstant(latestContact(f)?.date)
-                if (last != null && Duration.between(last, now.toInstant()).abs() < WidgetTick.DUPLICATE_WINDOW) {
+                if (WidgetTick.loggedAround(f, now.toInstant())) {
                     records.store.flushWrites()
                     return ActionOutcome.Logged(f.name)
                 }

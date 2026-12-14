@@ -257,14 +257,18 @@ fun HomeScreen(deps: HomeDeps, nav: HomeNav) {
     val noVault = remember { kotlinx.coroutines.flow.MutableStateFlow<VaultState>(VaultState.NoFolder) }
     val vaultState by (deps.vault?.state ?: noVault).collectAsStateWithLifecycle()
     var vaultOpen by rememberSaveable { mutableStateOf(true) }
-    // A new state (a folder picked in Settings, a refresh) shows the steps again. Home leaves the
-    // composition under every other screen and under the app lock, and the effect runs again on
-    // the way back: keyed on the state last shown, the sheet set aside stays aside until the
-    // state itself changes (D-R40: home's banner brings it back).
+    // A new state, or a new look at the folder (a start, a folder picked in Settings), shows the
+    // steps again. Home leaves the composition under every other screen and under the app lock,
+    // and the effect runs again on the way back: keyed on what was last shown, a sheet set aside
+    // stays aside until then (D-R40: home's banner brings it back). The key names the state's
+    // kind, not the state, which holds the vault header.
+    val noLook = remember { kotlinx.coroutines.flow.MutableStateFlow("") }
+    val looked by (deps.vault?.looked ?: noLook).collectAsStateWithLifecycle()
     var vaultShownFor by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(vaultState) {
-        val key = vaultState.toString()
-        if (vaultState.needsOwner() && key != vaultShownFor) { vaultOpen = true; vaultShownFor = key }
+    LaunchedEffect(vaultState, looked) {
+        if (!vaultState.needsOwner()) { vaultShownFor = null; return@LaunchedEffect }
+        val key = "$looked:${vaultState::class.simpleName}"
+        if (key != vaultShownFor) { vaultOpen = true; vaultShownFor = key }
     }
     val vaultShowing = vaultOpen && vaultState.needsOwner() && deps.vault != null
     SecureWhile(vaultShowing)

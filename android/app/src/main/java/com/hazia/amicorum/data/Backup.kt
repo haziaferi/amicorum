@@ -2,6 +2,7 @@ package com.hazia.amicorum.data
 
 import com.hazia.amicorum.data.crypto.FileCipher
 import com.hazia.amicorum.domain.BACKUP_VERSION
+import com.hazia.amicorum.domain.exportable
 import com.hazia.amicorum.domain.localDateISO
 import com.hazia.amicorum.domain.validateBackupData
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -79,7 +80,7 @@ class Backup(
     suspend fun export(now: ZonedDateTime = ZonedDateTime.now()): ExportResult {
         val data = LinkedHashMap<String, JsonElement>()
         data["version"] = JsonPrimitive(BACKUP_VERSION)
-        for ((k, v) in store.snapshot()) if (v !is JsonNull) data[k] = JsonPrimitive(v.toJsonText())
+        for ((k, v) in store.snapshot()) if (v !is JsonNull) data[k] = JsonPrimitive(exportable(k, v).toJsonText())
         val text = BackupJson.encodeToString(JsonElement.serializer(), JsonObject(data))
         val fileName = "amicorum-backup-${localDateISO(now)}-${installTag()}.json"
 

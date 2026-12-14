@@ -143,6 +143,14 @@ class HomeScreenTest {
         compose.onNodeWithTag("vault-banner").performClick()
         compose.settle()
         compose.onNodeWithTag("vault-first-device").assertExists()
+
+        // A new look at the folder (a folder picked in Settings) finding the same state shows it again.
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.settle()
+        compose.onAllNodesWithTag("vault-first-device").assertCountEquals(0)
+        runBlocking { vault.refresh() }
+        compose.settle()
+        compose.onNodeWithTag("vault-first-device").assertExists()
     }
 
     private fun seedThree() {

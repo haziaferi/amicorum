@@ -23,6 +23,11 @@ object FolderError {
      * vault's moved from another path, which the path binding cannot tell apart. Kept, not deleted.
      */
     const val OTHER_KEY = "OTHER_KEY"
+    /**
+     * The file read fine but is not encrypted, in a folder where every file is: written by a
+     * build without the vault, or empty. Not a failed read: reading it again gives the same.
+     */
+    const val NOT_SEALED = "NOT_SEALED"
     const val WRITE_FAILED = "WRITE_FAILED"
     const val MISSING_PATH = "MISSING_PATH"
     const val PICKER_CANCELLED = "PICKER_CANCELLED"

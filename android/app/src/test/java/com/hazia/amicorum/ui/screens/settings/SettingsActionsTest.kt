@@ -63,7 +63,7 @@ class SettingsActionsTest {
     @Test fun withTheDataShutBackupSaysToOpenItFirstAndChangesNothing() = runBlocking {
         env.records.saveFriend(Friend(id = "ann", name = "Ann"))
         val text = backupText()
-        val shut = SettingsActions(env.records, env.session, env.backup) { com.hazia.amicorum.data.Closed.LOCKED }
+        val shut = SettingsActions(env.records, env.session, env.backup, closed = { com.hazia.amicorum.data.Closed.LOCKED })
         // Answered "no" if it asks, so a broken guard fails here instead of waiting forever.
         val job = async { shut.importText(text, ask) }
         repeat(100) { if (ask.request == null && !job.isCompleted) yield() }
@@ -75,6 +75,24 @@ class SettingsActionsTest {
         assertEquals(listOf("Ann"), env.records.listFriends().map { it.name })
         shut.export()
         assertEquals(SHUT_BACKUP, toastText())
+        env.store.flushWrites()
+        assertFalse(env.fs.disk.keys.any { it.startsWith("backups/") })
+    }
+
+    // Shut, this vault's own encrypted backup cannot be opened either: the toast says to open the
+    // data, not that the file is "locked with another folder's key".
+    @Test fun withTheDataShutAnEncryptedBackupSaysToOpenTheDataFirst() = runBlocking {
+        val shut = SettingsActions(env.records, env.session, env.backup, closed = { com.hazia.amicorum.data.Closed.LOCKED })
+        assertFalse(shut.importText("${com.hazia.amicorum.data.crypto.FileCipher.MAGIC}sealed", ask, "amicorum-backup.json"))
+        assertEquals(SHUT_BACKUP, toastText())
+        assertTrue(shut.importShut())
+    }
+
+    // Before the folder's vault is set up nothing can be written to it, so an export could only fail.
+    @Test fun beforeTheVaultIsSetUpExportSaysToFinishSetupFirst() = runBlocking {
+        val pending = SettingsActions(env.records, env.session, env.backup, closed = { null }, setupPending = { true })
+        pending.export()
+        assertEquals(SETUP_BACKUP, toastText())
         env.store.flushWrites()
         assertFalse(env.fs.disk.keys.any { it.startsWith("backups/") })
     }

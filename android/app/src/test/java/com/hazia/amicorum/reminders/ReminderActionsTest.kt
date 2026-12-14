@@ -96,6 +96,14 @@ class ReminderActionsTest {
         assertEquals(2, records.getFriend("f1")!!.contacts.size)
     }
 
+    @Test fun aSecondPressIsCaughtWhenAReachOutIsDatedAhead() = runBlocking {
+        records.saveFriend(Friend(id = "f1", name = "Ana",
+            contacts = listOf(com.hazia.amicorum.domain.Contact("ahead", now.plusDays(2).toInstant().toString()))))
+        run(ReminderAction.LOGGED, "f1")
+        ReminderActions.perform(ready, records, ReminderAction.LOGGED, listOf("f1"), now.plusSeconds(20))
+        assertEquals(2, records.getFriend("f1")!!.contacts.size)
+    }
+
     // R10: an archived friend is in no reminder; a nudge posted before the archive does nothing.
     @Test fun aNudgeForAFriendArchivedSinceDoesNothing() = runBlocking {
         records.saveFriend(records.getFriend("f1")!!.copy(archived = true))

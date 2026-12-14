@@ -99,16 +99,24 @@ fun VaultSteps(
     chooseFolder: () -> Unit,
     inSyncFolder: (Uri) -> Boolean = { false },
 ) {
-    var step by remember(state) { mutableStateOf(firstStep(state)) }
+    val context = LocalContext.current
+    val stepHolder = remember(state) { mutableStateOf(firstStep(state)) }
+    var step by stepHolder
+    // A key copied and then abandoned opens nothing; it is not left on the clipboard either,
+    // from the key step or the check after it, however the steps go: closed, a new state, or
+    // home leaving the screen (the app lock). A key the check accepted is the vault's: kept.
+    fun abandon(s: VaultStep) {
+        val pending = (s as? VaultStep.Key)?.pending ?: (s as? VaultStep.Check)?.pending ?: return
+        if (pending.committed) return
+        clearIfOurs(context, pending.recoveryKey)
+        pending.discard()
+    }
+    DisposableEffect(stepHolder) { onDispose { abandon(stepHolder.value) } }
     val current = step.takeIf { open && state.needsOwner() } ?: return
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
 
     fun close() {
-        // A key copied and then abandoned opens nothing; it is not left on the clipboard either.
-        (step as? VaultStep.Key)?.pending?.let { clearIfOurs(context, it.recoveryKey) }
-        (step as? VaultStep.Key)?.pending?.discard()
-        (step as? VaultStep.Check)?.pending?.discard()
+        abandon(step)
         step = firstStep(state)
         onClosed()
     }

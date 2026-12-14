@@ -89,6 +89,38 @@ Sections 2, 3, 4 and 7, D-R40 and D-R43 state the fixed behaviour, and the citat
   - "All sixteen sheets" (there are 25).
 - SPEC citations whose line moved and the checker does not see: about forty, listed per file in the reviewers' reports.
 
+## PR #10 review
+
+Three independent reviewers read the PR #10 diff (reminders, data, UI) before it merged. Fixed on the same branch:
+
+| # | What was wrong | Where | Test that would catch it |
+|---|---|---|---|
+| P1 | The missed-today pass (fix 1) showed everything due today and not yet shown: a birthday added after 09:00 posted at once, turning quiet mode off later showed the whole morning, and when a grouped check-in split after one answer, the one left was shown again under its new id. It now shows only what the plan it replaces armed, and matches check-ins by friend. | `ReminderScheduler.kt lateNudges()` | `aBirthdayAddedOnTheDayAfterNineIsNotShownLate`, `quietModeTurnedOffLaterInTheDayShowsNothingLate`, `aGroupedCheckInThatWasShownIsNotShownAgainForTheOneLeft`, `aGroupedCheckInThatDidNotRunShowsOnlyTheOneLeftOnceOneIsAnswered`, `aCheckInDueThisMorningWhoseAlarmDidNotRunIsShownLate` |
+| P2 | A nudge recorded before the update (key `id@millis`) was not recognised, so it could show once more. | `ReminderScheduler.kt wasDelivered()` | `aNudgeRecordedInTheEarlierFormIsNotShownAgain` |
+| P3 | The fired alarm and the rebuild each posted, then marked: a late inexact alarm after the rebuild posted a second time. Both now go through one synchronized `showOnce()`. | `ReminderScheduler.kt`, `ReminderReceiver.kt` | `anAlarmArrivingAfterTheRebuildShowedItsNudgePostsNothing` |
+| P4 | The 60 s double-press guard compared with the newest reach-out by date, so one dated ahead (a wrong phone clock) let a second press log again, on the widget and the nudge. | `LogReachOutAction.kt loggedAround()`, `ReminderActions.kt` | `aSecondTapIsCaughtWhenAReachOutIsDatedAhead`, `aSecondPressIsCaughtWhenAReachOutIsDatedAhead` |
+| P5 | A record file a timed-out listing reported as missing was taken as gone, and its conflict copy adopted over it. While the record is loaded, the copy now waits. | `Conflicts.kt` | `conflictARecordThatReadsAsGoneButWasLoadedIsNotReplacedByItsCopy` |
+| P6 | In an encrypted folder a plain-text record file gave the same code as an I/O error, so its conflict was skipped on every scan for good. It now has its own code, `NOT_SEALED`, and the encrypted copy takes its place. | `FolderFs.kt`, `EncryptingFolder.kt`, `Conflicts.kt` | `aRecordLeftInPlainTextIsReplacedByItsEncryptedCopy` |
+| P7 | Picking a side read the record with a read that turns any failure into "absent", and could write over an edit it could not see. | `Conflicts.kt resolve()` | `resolvingWhenTheRecordCannotBeReadChangesNothing` |
+| P8 | The scan read every file once, and then a second time to tell another vault's file apart. It now reads once and says what it found. Only a parse error counts as junk; any other error is a failed read. | `Conflicts.kt readSettled()` | covered by the other-vault tests; the "other error" branch has no test, since the fake folder throws only folder errors |
+| P9 | A record another writer gave a cadence of 0, and no one saved here since, made the app's own backup refuse to import. The backup now leaves such a cadence out. | `Validate.kt exportable()`, `Backup.kt` | `aBadCadenceNeverSavedHereIsLeftOutOfTheBackup` |
+| P10 | Saving a group dropped a `cadenceDays` it does not model (fix 4 applied to every kind). Only friends and tags now. | `Records.kt mergeOver()` | `savingAGroupKeepsACadenceItDoesNotModel` |
+| P11 | With the data shut, an encrypted backup got "locked with another folder's key" before the shut guard ran; Settings now says so before the picker, and again after the question. Export before setup said "Backup failed". | `SettingsActions.kt`, `SettingsScreen.kt` | `withTheDataShutAnEncryptedBackupSaysToOpenTheDataFirst`, `beforeTheVaultIsSetUpExportSaysToFinishSetupFirst` |
+| P12 | A folder picked again in the same state did not show the vault steps again (the state flow drops equal values), and the set-aside key held the vault header. The key is now a per-look token and the state's kind. | `VaultSession.kt looked`, `HomeScreen.kt` | `aVaultSheetSetAsideStaysAsideWhenHomeComesBack` (second half) |
+| P13 | A copied recovery key stayed on the clipboard when the steps left the screen without being closed (the app lock, a new state). | `VaultSheets.kt` | `aKeyCopiedWhenTheStepsLeaveTheScreenIsTakenOffTheClipboard` |
+| P14 | A sheet sliding away after back, a scrim tap or a swipe still took taps until the slide ended, and keyboard Enter while closing. | `SheetCore.kt` | none: Robolectric does not run the sheet's drag or back animation, and no key test reaches the sheet's window |
+
+Controls: round 3 of `control.py` undoes P1-P7 and P9-P13 at once (P1 back to "everything due today and not shown"), and 19 tests failed, every test in the table that the old behaviour breaks, with the plain-file case in `EncryptingFolderTest` and the absent-but-loaded case in both `StorageTest` and `EncryptedStorageTest`. Round 4 turns late nudges off, and the 4 tests that need a missed nudge shown failed. With the fixes in, all pass. One test written for P13, the clipboard after closing from the check step, was dropped: "Continue" already clears the key before the check step, so the case cannot arise.
+
+SPEC: sections 2, 3, 4, 5 and 7, R37, D-R40, D-R43 and D-R44's evidence state the reviewed behaviour. Run against `1fc05c4`'s successor `ef91c95`, speccheck raises BLOCK on R16 and R47 and ASK on R12, R15-R17, R42, R45-R47 and R49 for moved citations only; in owner rule R37 the words of the "Copy" row changed (the clipboard is also cleared when the steps go away unfinished), which needs the owner's word. REPORT findings stay at 1259.
+
+Noted, not changed:
+
+- After a flight, alarms already armed fire at the old zone's 09:00 until the next rebuild (D7 above).
+- The person page promises a nudge even when notifications are off, the exact-alarm grant is missing, or the nudge cap leaves this one out.
+- A vault sheet whose state changes while it slides away shows the new state's first step on the way out.
+- After process death during setup the copied key stays on the clipboard: nothing of the steps survives to clear it. Android 13 and later clear it on their own after a while.
+
 ## Withdrawn
 
 - "The toast's Undo can undo another change": `showWithUndo` takes the change's id when it is recorded.

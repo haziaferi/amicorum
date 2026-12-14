@@ -267,6 +267,17 @@ class WidgetDataPathTest {
         assertEquals(2, records.getFriend("ana")!!.contacts.size)
     }
 
+    // A reach-out dated ahead (a phone clock that was wrong) is the newest by date, not the one
+    // just logged: the second tap is still caught.
+    @Test fun aSecondTapIsCaughtWhenAReachOutIsDatedAhead() = runBlocking {
+        val tap = Instant.parse("2026-10-20T10:15:30.000Z")
+        records.saveFriend(Friend(id = "ana", name = "Ana",
+            contacts = listOf(com.hazia.amicorum.domain.Contact("ahead", tap.plusSeconds(2 * 86_400).toString()))))
+        assertEquals(TickOutcome.Logged("Ana"), WidgetTick.log(ready, records, "ana", tap))
+        assertEquals(TickOutcome.AlreadyLogged("Ana"), WidgetTick.log(ready, records, "ana", tap.plusSeconds(2)))
+        assertEquals(2, records.getFriend("ana")!!.contacts.size)
+    }
+
     // Only the wait for the load is capped: a timeout means nothing was written.
     @Test fun aLoadThatNeverEndsTimesOutWithoutWriting() = runBlocking {
         records.saveFriend(Friend(id = "ana", name = "Ana"))

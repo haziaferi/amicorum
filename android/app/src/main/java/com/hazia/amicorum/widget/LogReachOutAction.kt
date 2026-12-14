@@ -12,8 +12,8 @@ import com.hazia.amicorum.data.Closed
 import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.data.StartResult
 import com.hazia.amicorum.domain.addContact
+import com.hazia.amicorum.domain.Friend
 import com.hazia.amicorum.domain.isoTimestamp
-import com.hazia.amicorum.domain.latestContact
 import com.hazia.amicorum.domain.parseInstant
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +61,14 @@ object WidgetTick {
      */
     val DUPLICATE_WINDOW: Duration = Duration.ofSeconds(60)
 
+    /**
+     * Any reach-out on record within [DUPLICATE_WINDOW] of [now], not only the latest: one dated
+     * in the future (another phone's clock) would otherwise stay latest and hide the first tap.
+     */
+    fun loggedAround(f: Friend, now: Instant): Boolean = f.contacts.any { c ->
+        parseInstant(c.date)?.let { Duration.between(it, now).abs() < DUPLICATE_WINDOW } == true
+    }
+
     /** Only the wait for the load is capped; once the save starts, it finishes. */
     const val WAIT_MS = 45_000L
 
@@ -82,8 +90,7 @@ object WidgetTick {
             null -> {}
         }
         val f = records.getFriend(id)?.takeIf { !it.archived } ?: return TickOutcome.Gone
-        val last = parseInstant(latestContact(f)?.date)
-        if (last != null && Duration.between(last, now).abs() < DUPLICATE_WINDOW) return TickOutcome.AlreadyLogged(f.name)
+        if (loggedAround(f, now)) return TickOutcome.AlreadyLogged(f.name)
         records.saveFriend(addContact(f, isoTimestamp(now)).first)
         records.store.flushWrites()
         return TickOutcome.Logged(f.name)

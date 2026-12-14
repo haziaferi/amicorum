@@ -334,6 +334,33 @@ open class StorageTest {
         assertEquals(listOf("f1", "f2"), ids(onDisk("friend_index.json")))
     }
 
+    // A record this device loaded is there, even when a read finds nothing: a provider that timed
+    // out listing the folder, or a sync app between its two renames. The copy waits.
+    @Test fun conflictARecordThatReadsAsGoneButWasLoadedIsNotReplacedByItsCopy() = runBlocking {
+        put("friend_index.json", listOf("f1"))
+        put("friends/f1.json", friend("f1", "name" to "current", "updatedAt" to 300))
+        put(conflict("f1"), friend("f1", "name" to "stale", "updatedAt" to 200))
+        store.put(Keys.friend("f1"), friend("f1", "name" to "current", "updatedAt" to 300))
+        fs.readFileFaults["friends/f1.json"] = FolderError.NOT_FOUND
+        conflicts.check()
+        fs.readFileFaults.clear()
+        assertEquals("current", name(onDisk("friends/f1.json")))
+        assertEquals("current", name(cached(Keys.friend("f1"))))
+        assertTrue(conflict("f1") in fs.disk)
+    }
+
+    // In an encrypted folder a file in plain text is not this vault's: it is never read as data,
+    // so an encrypted copy of the record takes its place instead of both waiting for ever.
+    @Test fun aRecordLeftInPlainTextIsReplacedByItsEncryptedCopy() = runBlocking {
+        assumeTrue("without a vault every file is plain text", sealedByAnotherVault("x", "x") != null)
+        fs.disk["friends/f1.json"] = friend("f1", "name" to "plain", "updatedAt" to 300).toString()
+        put(conflict("f1"), friend("f1", "name" to "sealed", "updatedAt" to 200))
+        put("friend_index.json", listOf("f1"))
+        conflicts.check()
+        store.flushWrites()
+        assertEquals("sealed", name(onDisk("friends/f1.json")))
+    }
+
     @Test fun conflictIndexCopiesAreMergedAndRecordsTheyBringInAreLoaded() = runBlocking {
         store.put(Keys.FRIEND_INDEX, json(listOf("f1")))
         put("friend_index.json", listOf("f1"))

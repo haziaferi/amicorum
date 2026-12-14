@@ -56,32 +56,43 @@ class ReminderScheduler(
         // As the JS: without the notification grant the pass returns before cancelling anything.
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         val now = clock()
-        val (plan, missed) = try {
+        val (plan, dueToday) = try {
             if (!r.store.hasGrant) emptyList<Reminder>() to emptyList()
             else {
                 val settings = r.getSettings()
                 val friends = r.listFriends()
                 val groups = r.listGroups()
-                planReminders(settings, friends, groups, now) to missedToday(settings, friends, groups, now)
+                // Planned from midnight: what the records still hold due today, up to now.
+                val midnight = now.toLocalDate().atStartOfDay(now.zone)
+                val nowMs = now.toInstant().toEpochMilli()
+                planReminders(settings, friends, groups, now) to
+                    planReminders(settings, friends, groups, midnight).filter { it.atMs <= nowMs }
             }
         } catch (e: Exception) {
             return fail(e)
         }
-        executor.execute { apply(plan, missed) }
+        executor.execute { apply(plan, dueToday) }
     }
 
     /**
-     * What fell due earlier today and is still due, by the records as they are now. The plan
-     * starts from now, so a rebuild after 09:00 holds tomorrow's or next year's occurrence; were
-     * the old alarm cancelled before it fired (an inexact alarm runs late, and opening the app at
-     * 09:20 rebuilds), today's nudge would never come. Planned from midnight instead, a friend
-     * logged since, an archived one, or quiet mode drops out on its own.
+     * Today's nudges that were armed and never shown, and are still due. The new plan starts from
+     * now, so a rebuild after 09:00 holds tomorrow's or next year's occurrence; were the old alarm
+     * cancelled before it fired (an inexact alarm runs late, and opening the app at 09:20
+     * rebuilds), that nudge would never come. Only what the last plan armed counts: an event
+     * added today, quiet mode turned off, or a folder just picked has nothing armed, so it shows
+     * nothing late. [dueToday] is the records' own say: a friend logged or archived since drops
+     * out of it. Check-in ids depend on how many fall together, so one friend's check-in also
+     * counts as armed when the old plan named them in a group nudge.
      */
-    private fun missedToday(settings: com.hazia.amicorum.domain.Settings, friends: List<com.hazia.amicorum.domain.Friend>,
-                            groups: List<com.hazia.amicorum.domain.Group>, now: ZonedDateTime): List<Reminder> {
-        val midnight = now.toLocalDate().atStartOfDay(now.zone)
+    private fun lateNudges(old: List<Reminder>, dueToday: List<Reminder>, now: ZonedDateTime): List<Reminder> {
         val nowMs = now.toInstant().toEpochMilli()
-        return planReminders(settings, friends, groups, midnight).filter { it.atMs <= nowMs }
+        val midnightMs = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
+        val missed = old.filter { it.atMs in midnightMs..nowMs && !wasDelivered(context, it, now.zone) }
+        fun checkIn(r: Reminder) = r.kind == ReminderKind.CHECKIN || r.kind == ReminderKind.CHECKINS
+        return dueToday.filter { r ->
+            missed.any { o -> o.id == r.id ||
+                (checkIn(r) && checkIn(o) && r.friendIds.isNotEmpty() && o.friendIds.containsAll(r.friendIds)) }
+        }
     }
 
     /**
@@ -98,15 +109,14 @@ class ReminderScheduler(
         emptyList()
     }
 
-    @Synchronized private fun apply(plan: List<Reminder>, missed: List<Reminder> = emptyList()) {
+    @Synchronized private fun apply(plan: List<Reminder>, dueToday: List<Reminder> = emptyList()) {
         try {
-            for (old in currentPlan()) cancel(old.id)
-            val zone = clock().zone
-            // Due earlier today and never shown: shown now, late rather than never.
-            for (r in missed) if (!wasDelivered(context, r, zone)) {
-                ReminderNotifications.post(context, r)
-                markDelivered(context, r, zone)
-            }
+            val now = clock()
+            val zone = now.zone
+            val old = currentPlan()
+            for (o in old) cancel(o.id)
+            // Armed for earlier today, never shown, still due: shown now, late rather than never.
+            for (r in lateNudges(old, dueToday, now)) showOnce(context, r, zone)
             // A rebuild within the 60 s of slack after 09:00 still plans today's occurrence; once
             // it has been shown, arming it again would fire it a second time at once.
             for (r in plan) if (!wasDelivered(context, r, zone)) arm(r)
@@ -130,10 +140,8 @@ class ReminderScheduler(
             for (r in currentPlan()) {
                 if (wasDelivered(context, r, now.zone)) continue
                 if (r.atMs > nowMs) arm(r)
-                else if (ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(r.atMs), now.zone).toLocalDate() == now.toLocalDate()) {
-                    ReminderNotifications.post(context, r)
-                    markDelivered(context, r, now.zone)
-                }
+                else if (ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(r.atMs), now.zone).toLocalDate() == now.toLocalDate())
+                    showOnce(context, r, now.zone)
             }
             armHeartbeat()
         } catch (e: Exception) {
@@ -207,10 +215,24 @@ class ReminderScheduler(
         private fun deliveredKey(r: Reminder, zone: ZoneId) =
             "${r.id}@${java.time.Instant.ofEpochMilli(r.atMs).atZone(zone).toLocalDate()}"
 
-        /** Reminders already shown, by id and day, so no rebuild or boot shows one twice. */
-        internal fun wasDelivered(context: Context, r: Reminder, zone: ZoneId = ZoneId.systemDefault()): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_DELIVERED, null)
-                ?.contains(deliveredKey(r, zone)) == true
+        /**
+         * Reminders already shown, by id and day, so no rebuild or boot shows one twice. A key of
+         * the earlier form (id@millis), written before an update, still counts on its own day.
+         */
+        internal fun wasDelivered(context: Context, r: Reminder, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+            val keys = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_DELIVERED, null) ?: return false
+            return deliveredKey(r, zone) in keys || "${r.id}@${r.atMs}" in keys
+        }
+
+        /**
+         * Posts [r] unless it was shown already, and records it, as one step: the fired alarm and
+         * a rebuild's late nudge run on different threads and may reach the same reminder.
+         */
+        @Synchronized internal fun showOnce(context: Context, r: Reminder, zone: ZoneId = ZoneId.systemDefault()) {
+            if (wasDelivered(context, r, zone)) return
+            ReminderNotifications.post(context, r)
+            markDelivered(context, r, zone)
+        }
 
         @Synchronized internal fun markDelivered(context: Context, r: Reminder, zone: ZoneId = ZoneId.systemDefault()) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
