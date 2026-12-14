@@ -607,7 +607,7 @@ to the folder, failing with the codes in `FolderError` (`FolderFs.kt:11`). Every
 ### Loading, and what counts as absent
 
 `load()` (`CachedStore.kt:233`) runs once per process in `start()` (`SyncSession.kt:59`), which
-`AppContainer.started` launches (`AppContainer.kt:105-116`) and the first render awaits, behind the
+`AppContainer.started` launches (`AppContainer.kt:107-118`) and the first render awaits, behind the
 splash on API 31+ (`MainActivity.kt:57-59`). It runs again on pull-to-refresh, after
 `flushWrites()` (`refreshFromDisk()`, `SyncSession.kt:91-96`), and when a picked folder already
 holds data. It reads the three index files and settings, then reads every record by exact name
@@ -637,7 +637,7 @@ else that writes or rebuilds from the cache stands down with it:
 
 - seeding (`Records.kt:230`), and `start()` returns before the widget push and the reminder pass
   (`SyncSession.kt:66`);
-- the conflict scan: it is not launched (`AppContainer.kt:113`), finds nothing if called
+- the conflict scan: it is not launched (`AppContainer.kt:115`), finds nothing if called
   (`check()`, `Conflicts.kt:100-101`), and a resolution writes nothing (`Conflicts.kt:218`);
 - pull-to-refresh, which returns `Skipped` without reading (`SyncSession.kt:74`);
 - the widget push and the reminder scheduler, gated both in `Records` (`Records.kt:52-53`) and on
@@ -1004,7 +1004,7 @@ the user's last choice or by a rescan (`ConflictsSheet.kt:127-131`).
 outcome (`lastScan`, which home turns into the auto-resolved toast once per scan,
 `HomeScreen.kt:212-217`) and applies the touched kinds. It runs at cold start, in the background
 after the load so the first frame does not wait for its directory listings, and not at all when the
-load left the session read-only (`started`, `AppContainer.kt:105-116`); from `refreshFromDisk()`
+load left the session read-only (`started`, `AppContainer.kt:107-118`); from `refreshFromDisk()`
 (`SyncSession.kt:73`); and after a stale resolution. It deliberately does **not** run on resume: a
 folder scan plus re-reading every record is real I/O, paid for a scenario — another device having
 synced changes in while this one was backgrounded — that is often not even true.
@@ -1452,9 +1452,10 @@ lasts at most about three hours past midnight without the app being opened. Open
 also pushes: `MainActivity.onResume` awaits `container.started`, then reschedules the reminders
 and pushes the widgets.
 
-In a read-only session (I6) nothing is pushed. The cache may be partial, so the widgets keep
+In a read-only session (I6) no push names anyone. The cache may be partial, so the widgets keep
 the last good summary. `Records.pushWidgets()` and `WidgetPusher` both check
-`store.writesBlocked`.
+`store.writesBlocked`; `WidgetPusher` still lets through a push that takes the names down while
+the data is shut or the app lock is closed (R45, R46).
 
 `updateAllWidgets()` gives each widget its own `try`: a single `try` around all three would let
 the first throw (most often "this widget isn't placed") skip the others. The pusher launches it
@@ -2725,7 +2726,7 @@ are static images, drawn once, and a placed widget switches to the app's skin at
 
 **Rule:** Wiring is manual dependency injection. One `AppContainer` per process holds the store, records, reminder scheduler, widget pusher, conflicts, backup and sync session as lazy members, reached through `AppContainer.from()` rather than a custom Application class, so receivers and widgets that run without the activity get the same objects. Its `started` is the cold-start load, run once per process, and the conflict scan follows it in the background.
 
-**Evidence:** `AppContainer` (`AppContainer.kt:39-47`); `AppContainer.from()` (`AppContainer.kt:124-127`); `started` (`AppContainer.kt:105-116`).
+**Evidence:** `AppContainer` (`AppContainer.kt:39-47`); `AppContainer.from()` (`AppContainer.kt:126-129`); `started` (`AppContainer.kt:107-118`).
 
 **Acceptance:** The manifest names no custom `Application` class, and nothing outside `AppContainer` constructs the members it holds.
 
@@ -3003,7 +3004,7 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Why:** The owner, 2026-12-11: "Fingerprint is completely optional and not required for normal function."
 
-**Evidence:** `AndroidKeystoreWrap` (`DeviceKeys.kt:33`), with `setUserAuthenticationRequired(false)` (`DeviceKeys.kt:51`); `DeviceKeyFile` (`DeviceKeys.kt:86`) and its `load()` (`DeviceKeys.kt:104-128`); the file, `DEVICE_KEY_FILE` (`AppContainer.kt:120`), in `noBackupFilesDir` (`AppContainer.kt:56`).
+**Evidence:** `AndroidKeystoreWrap` (`DeviceKeys.kt:33`), with `setUserAuthenticationRequired(false)` (`DeviceKeys.kt:51`); `DeviceKeyFile` (`DeviceKeys.kt:86`) and its `load()` (`DeviceKeys.kt:104-128`); the file, `DEVICE_KEY_FILE` (`AppContainer.kt:122`), in `noBackupFilesDir` (`AppContainer.kt:56`).
 
 **Acceptance:** `KeyVaultTest` passes `aSecondPhoneNeedsThePassphraseOnceThenOpensByItself`, `whenThePhonesKeyIsGoneThePassphraseIsAskedAgain`, `theKeyFileOpensOnlyTheVaultItWasSavedFor` and `aDamagedKeyFileMeansAskingAgainNotACrash`; `DeviceStateTest` passes, so R12 lists the key file. Checked on the 6T on 2026-12-12 with a vault made on the 9 Pro: it asked to unlock, a wrong passphrase got its message, the recovery key and then the passphrase each opened it, and the next start did not ask.
 
@@ -3112,10 +3113,10 @@ Substrings are not checked: NIST compares the whole secret.
 ### O-R46 · Lock screen and app lock
 
 **Rule:** Notifications show a friend's name only while the phone is unlocked (Android's private notification version). An app lock with fingerprint or device credential is optional, off by default, and guards the screens only. While it is on and the app is locked, widgets show nothing.
-- **Turning it on.** Settings → Privacy → "App lock", per phone. Turning it on or off first asks for a fingerprint or the phone's PIN, pattern or password (Android's own prompt), so only the owner changes it; a cancelled ask changes nothing. A success counts only once a Keystore key that opens just for that prompt has been used, so a faked "success" inside the app opens nothing. On a phone with no screen lock the row reads "Needs a screen lock on this phone" and a tap says "Set a screen lock on this phone first". Turning it on leaves the open app open.
-- **When it closes.** 5 minutes after the app was left, or at once when the screen turns off, whichever comes first; never while the app is in front. The screen turning off is known three ways: Android's broadcast; the app leaving the front because of it; and, on return, the phone having slept while the app was away (from Android 14 the broadcast waits while the app is cached, so it may come too late). A process started while it is on starts closed, since how long ago the app was left is not known then.
+- **Turning it on.** Settings → Privacy → "App lock", per phone. Turning it on or off first asks for a fingerprint or the phone's PIN, pattern or password (Android's own prompt), so only the owner changes it; a cancelled ask changes nothing. A success counts only once a Keystore key that opens just for that prompt has been used, so a forged prompt callback alone does not unlock. On a phone with no screen lock the row reads "Needs a screen lock on this phone" and a tap says "Set a screen lock on this phone first". Turning it on leaves the open app open.
+- **When it closes.** 5 minutes after the app was left, or at once when the screen turns off, whichever comes first; not while the app is in front, except as the Known gap below says. The screen turning off is known three ways: Android's broadcast; the app leaving the front because of it; and, on return, the phone having slept while the app was away (from Android 14 the broadcast waits while the app is cached, so it may come too late). A process started while it is on starts closed, since how long ago the app was left is not known then.
 - **While closed.** The app shows "Amicorum is locked" and an "Unlock" button, and asks at once on coming back; after a cancel the button asks again, one prompt at a time. No screen is composed underneath, so no name is drawn, read out by TalkBack or left in an open sheet's window; the screen that was open, and anything typed into it, come back with the unlock. Back leaves the app as it is rather than closing it, which on Android 11 would lose them. No toast shows over the lock, and one showing when it closes is dropped, since it may name someone or offer Undo. Reminders and their buttons keep working, since the data key needs no fingerprint; a widget shows no rows while it is closed, so there is nothing to tick until the unlock.
-- **Widgets.** While closed they name no one and say "Amicorum is locked. Tap to unlock." (R45's face); a tap opens the app at the lock. They are repainted when it closes (the screen turning off, or an alarm within a minute after 5 minutes away, which does not wake the phone), when a process starts closed, and after the unlock, once the data is loaded. Taking the names down goes out even in a read-only session (I6), which holds back only a push that names people.
+- **Widgets.** While closed they name no one and say "Amicorum is locked. Tap to unlock." (R45's face); a tap opens the app at the lock. They are repainted when it closes (the screen turning off, or an alarm 5 minutes after leaving that does not wake the phone: on time with the exact-alarm grant the reminders already ask for, otherwise up to about 15 minutes, since Android 12 stretches inexact windows to 10), when a process starts closed, and after the unlock, once the data is loaded. Taking the names down goes out even in a read-only session (I6), which holds back only a push that names people; so in such a session they keep the locked face after the unlock, until the app is next started.
 - **Recents and screenshots.** While the lock is on, Recents shows no picture of the app and screenshots are refused, on every screen (`FLAG_SECURE`, held alongside R42's).
 - **A screen lock removed later.** On the next return the app lock turns off and says "This phone has no screen lock now, so the app lock is off": it could never open again otherwise, and removing a screen lock takes that lock itself.
 
@@ -3123,11 +3124,14 @@ Substrings are not checked: NIST compares the whole secret.
 
 **Known gap:** Android shows the public version only when the phone's own lock-screen setting hides sensitive content. Where it shows all content, the default on many phones, a private nudge shows the name. An app cannot override that: Android replaces the lock-screen setting an app gives its own channel with no override (seen on the 6T, 2026-12-13, where the channel came out at `-1000`), though Robolectric keeps it. Of the two test phones, the 6T hides sensitive content and the 9 Pro shows it. The owner chose on 2026-12-13 to keep this and say so: Settings → Reminders has a "Names on lock screen" row reading "Hidden", "Shown — tap to hide", "Shown — no screen lock" (where nothing is hidden), or "Tap to check" when the setting cannot be read. "Shown" and "Tap to check" first say in a sheet what to switch, then open Android's notification settings; "Hidden" opens them directly; no screen lock opens nothing and says why in a toast.
 
-**Known gap (app lock):** if the app's process has ended, or is cached on Android 14 or later, when the screen turns off, the widgets keep their names until the alarm, at most 6 minutes after the app was left; the phone's own lock stands in front of them meanwhile. The app itself still opens locked, by the sleep check.
+**Known gaps (app lock):**
+- If the app's process has ended, or is cached on Android 14 or later, when the screen turns off, the widgets keep their names until the alarm (above); the phone's own lock stands in front of them meanwhile.
+- On Android 14 or later, a phone that stays awake with its screen off (music, navigation) or is off only briefly shows no sleep, so the app may open unlocked and close a moment later, when the held-back screen-off broadcast arrives; until then its screens can be seen.
+- The lock covers Amicorum's own screens. Another app's screen opened from it into the same task (the calendar's new event for "Plan something", the share sheet's target) keeps showing what it was handed, in Recents and on return; `FLAG_SECURE` cannot reach another app's window.
 
 **Why:** The owner decided it on 2026-12-11 (roadmap §3): a name on the lock screen tells anyone nearby whom the owner is thinking of; the app lock is optional because "Fingerprint is completely optional and not required for normal function". On 2026-12-14 the owner chose when it closes ("5 minutes or until the screen locks") and to blank Recents and refuse screenshots while it is on, since a Recents picture would show the last screen's names to anyone without unlocking, and on Android 11 blocking screenshots is the only way to blank it.
 
-**Evidence:** `AppLock` (`AppLock.kt:34`) with `returned()` (`AppLock.kt:68`), `appStarted()` (`AppLock.kt:80`), `appStopped()` (`AppLock.kt:91`), `graceOver()` (`AppLock.kt:98`), `screenOff()` (`AppLock.kt:103`), `widgetFace()` (`AppLock.kt:55`), `GRACE_MS` (`AppLock.kt:134`) and `SLEPT_MS` (`AppLock.kt:137`); `PrefsAppLockStore` (`AppLock.kt:15`); `SystemAuthenticator` (`Authenticator.kt:33`) allowing `ALLOWED` (`Authenticator.kt:97`), with its gate key (`Authenticator.kt:83`) used on success (`Authenticator.kt:54`); `AppLockGate()` (`AppLockScreen.kt:42`) and `AppLockScreen()` (`AppLockScreen.kt:54`) with its `BackHandler` (`AppLockScreen.kt:70`); `AppLockReceiver` (`AppLockReceiver.kt:17`) and its `schedule()` (`AppLockReceiver.kt:41`); `onStart()` (`MainActivity.kt:128`), `onStop()` (`MainActivity.kt:135`), `SecureWhile(lockOn)` (`MainActivity.kt:96`), `AppLockGate(` (`MainActivity.kt:100`) and the toast held back (`MainActivity.kt:120`); `appLock` (`AppContainer.kt:74`), dropping the toast (`AppContainer.kt:76`), and its screen-off listener (`AppContainer.kt:88`); the widgets told through `widgetFace` (`AppContainer.kt:64`), and the read-only gate that lets the locked face through (`WidgetPusher.kt:45`); the row, `Section("Privacy")` (`SettingsScreen.kt:261`); `SecureHolds` (`VaultSheets.kt:643`). `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`); `LockScreenNames` (`SettingsPlatform.kt:23`); `lockScreenNames()` (`SettingsPlatform.kt:93`); `openLockScreenSettings()` (`SettingsPlatform.kt:110`); the row (`SettingsScreen.kt:249`).
+**Evidence:** `AppLock` (`AppLock.kt:34`) with `returned()` (`AppLock.kt:68`), `appStarted()` (`AppLock.kt:80`), `appStopped()` (`AppLock.kt:91`), `graceOver()` (`AppLock.kt:98`), `screenOff()` (`AppLock.kt:103`), `widgetFace()` (`AppLock.kt:55`), `GRACE_MS` (`AppLock.kt:134`) and `SLEPT_MS` (`AppLock.kt:137`); `PrefsAppLockStore` (`AppLock.kt:15`); `SystemAuthenticator` (`Authenticator.kt:33`) allowing `ALLOWED` (`Authenticator.kt:106`), with its gate key (`Authenticator.kt:92`) used on success (`Authenticator.kt:56`); `AppLockGate()` (`AppLockScreen.kt:42`) and `AppLockScreen()` (`AppLockScreen.kt:54`) with its `BackHandler` (`AppLockScreen.kt:70`); `AppLockReceiver` (`AppLockReceiver.kt:18`) and its `schedule()` (`AppLockReceiver.kt:42`); `onStart()` (`MainActivity.kt:128`), `onStop()` (`MainActivity.kt:135`), `SecureWhile(lockOn)` (`MainActivity.kt:96`), `AppLockGate(` (`MainActivity.kt:100`) and the toast held back (`MainActivity.kt:120`); `appLock` (`AppContainer.kt:74`), dropping the toast (`AppContainer.kt:76`), and its screen-off listener (`AppContainer.kt:88`); the widgets told through `widgetFace` (`AppContainer.kt:64`), and the read-only gate that lets the locked face through (`WidgetPusher.kt:45`); the row, `Section("Privacy")` (`SettingsScreen.kt:261`); `SecureHolds` (`VaultSheets.kt:643`). `post()` (`ReminderNotifications.kt:31`); `publicVersion()` (`ReminderNotifications.kt:56`); `lockScreenTitle` (`ReminderPlan.kt:64`); `LOCK_SCREEN_TEXT` (`ReminderPlan.kt:75`); `LockScreenNames` (`SettingsPlatform.kt:23`); `lockScreenNames()` (`SettingsPlatform.kt:93`); `openLockScreenSettings()` (`SettingsPlatform.kt:110`); the row (`SettingsScreen.kt:249`).
 
 **Acceptance:** `ReminderSchedulerTest` passes `aLockedPhoneSeesTheKindOfNudgeButNoNameAndNoButtons` and `noLockScreenTitleNamesAnyone`; `SettingsScreenTest` passes `theLockScreenRowExplainsFirstAndCancelOpensNothing` and `withNoScreenLockTheRowSaysSoAndOpensNothing`. For the app lock: `AppLockTest` passes all ten tests, `AppLockGateTest` all five, `SecureHoldsTest` passes `oneLettingGoLeavesItSetForTheOther`, `WidgetDataPathTest` passes `readOnlyStillTakesTheNamesDownWhenShut`, and `SettingsScreenTest` passes `theAppLockAsksFirstThenTurnsOnAndOff`, `aCancelledAskLeavesTheAppLockAsItWas` and `withNoScreenLockTheAppLockSaysSoAndStaysOff`. On the 6T (Android 11, 2026-12-14): the row reads as above and is off; a tap opens Android's prompt "Unlock Amicorum", and cancelling it saves nothing; a process started with the lock on opens the prompt at once, and behind it shows only "Amicorum is locked" and "Unlock"; a screenshot comes back empty, Recents shows a blank card, the widget data names no one with `closed=LOCKED`, and both reminder alarms are kept; Back on the lock leaves the app stopped, not finished; turned off again, the widget names the person once more and the app reopens on the screen it showed before. Unlocking with the owner's own fingerprint or PIN, and leaving, coming back and the screen turning off, are checked by hand.
 

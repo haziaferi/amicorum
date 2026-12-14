@@ -35,18 +35,20 @@ class SystemAuthenticator(private val context: Context) : Authenticator {
         context.getSystemService(BiometricManager::class.java)?.canAuthenticate(ALLOWED) == BiometricManager.BIOMETRIC_SUCCESS
 
     override fun authenticate(activity: Activity, done: (Boolean) -> Unit) {
-        val cipher = try {
-            gateCipher()
+        val cipher: Cipher
+        val prompt: BiometricPrompt
+        try {
+            cipher = gateCipher()
+            prompt = BiometricPrompt.Builder(activity)
+                .setTitle(PROMPT_TITLE)
+                .setAllowedAuthenticators(ALLOWED)
+                .setConfirmationRequired(false)
+                .build()
         } catch (e: Exception) {
-            logError("app lock: no gate key", e)
+            logError("app lock: no gate key or prompt", e)
             done(false)
             return
         }
-        val prompt = BiometricPrompt.Builder(activity)
-            .setTitle(PROMPT_TITLE)
-            .setAllowedAuthenticators(ALLOWED)
-            .setConfirmationRequired(false)
-            .build()
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 // The key refuses this unless the prompt just succeeded in the secure hardware.
@@ -62,12 +64,19 @@ class SystemAuthenticator(private val context: Context) : Authenticator {
             // A finger not recognised keeps the prompt open; only an error ends it.
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = done(false)
         }
-        prompt.authenticate(BiometricPrompt.CryptoObject(cipher), CancellationSignal(), activity.mainExecutor, callback)
+        // A prompt that cannot be shown leaves the lock screen and its button, not a crash at
+        // every start (the lock asks as soon as the app comes back).
+        try {
+            prompt.authenticate(BiometricPrompt.CryptoObject(cipher), CancellationSignal(), activity.mainExecutor, callback)
+        } catch (e: Exception) {
+            logError("app lock: the prompt could not be shown", e)
+            done(false)
+        }
     }
 
     /**
-     * A cipher on the gate key, ready to be unlocked by the prompt. A new fingerprint or a new
-     * screen lock retires the key; it is made again, since it guards nothing stored.
+     * A cipher on the gate key, ready to be unlocked by the prompt. A change to the phone's
+     * screen lock may retire the key; it is made again, since it guards nothing stored.
      */
     private fun gateCipher(): Cipher {
         val cipher = Cipher.getInstance(TRANSFORMATION)

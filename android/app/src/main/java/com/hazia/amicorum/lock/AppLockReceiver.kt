@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import com.hazia.amicorum.AppContainer
+import com.hazia.amicorum.reminders.ExactAlarms
 import com.hazia.amicorum.widget.updateAllWidgets
 import kotlinx.coroutines.launch
 
@@ -34,14 +35,15 @@ class AppLockReceiver : BroadcastReceiver() {
 
     companion object {
         /**
-         * Within a minute of the 5, not waking the phone: a phone asleep shows no widget anyway.
-         * A window, unlike set(), may not be pushed back by most of the interval, and needs no
-         * exact-alarm permission.
+         * Not waking the phone: a phone asleep shows no widget anyway. On time with the exact-alarm
+         * grant the reminders already ask for; without it Android stretches any window to at
+         * least 10 minutes from Android 12, so the widgets may keep names up to 15 minutes.
          */
         fun schedule(context: Context) {
-            context.getSystemService(AlarmManager::class.java)?.setWindow(
-                AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + AppLock.GRACE_MS, WINDOW_MS, pending(context),
-            )
+            val alarms = context.getSystemService(AlarmManager::class.java) ?: return
+            val at = SystemClock.elapsedRealtime() + AppLock.GRACE_MS
+            if (ExactAlarms.granted(context)) alarms.setExact(AlarmManager.ELAPSED_REALTIME, at, pending(context))
+            else alarms.setWindow(AlarmManager.ELAPSED_REALTIME, at, WINDOW_MS, pending(context))
         }
 
         private const val WINDOW_MS = 60_000L

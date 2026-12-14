@@ -82,7 +82,9 @@ class AppContainer private constructor(val appContext: Context) {
                 }
             }
         }, SystemClock::uptimeMillis).also { lock ->
-            if (lock.hidesWidgets) appScope.launch { widgets.pushWidgets() }
+            // Posted, not run at once: the push reads appLock, which is still being built here,
+            // and a re-entered lazy would build a second one with a second listener.
+            if (lock.hidesWidgets) appScope.launch(Dispatchers.Main) { widgets.pushWidgets() }
             ContextCompat.registerReceiver(appContext, object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) = lock.screenOff()
             }, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
