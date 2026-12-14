@@ -12,7 +12,7 @@ They used the fresh-eyes-audit reviewer prompt (`reviewer-v2`). Its verifier rul
 
 The prompts ran unmeasured on this repository: there was no `claude` CLI, so no seeded corpus was scored, and fresh subagents ran in place of `audit_run.py`.
 
-Fixes land in the PR from branch `main-gaps`. Every fix has a test. Every fix except the Back guard was reverted once to see its test fail (see "Controls").
+Fixes land in commit `1fc05c4`, through the PR from branch `main-gaps`. Every fix has a test. Every fix except the Back guard was reverted once to see its test fail (see "Controls").
 
 ## Fixed
 
