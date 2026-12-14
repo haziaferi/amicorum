@@ -8,6 +8,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
@@ -25,6 +26,8 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.hazia.amicorum.data.CachedStore
 import com.hazia.amicorum.data.FakeFolder
+import com.hazia.amicorum.data.FolderError
+import com.hazia.amicorum.data.FolderException
 import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.data.VaultSession
 import com.hazia.amicorum.data.crypto.DataKey
@@ -38,6 +41,8 @@ import com.hazia.amicorum.data.crypto.VaultState
 import com.hazia.amicorum.data.crypto.testKdf
 import com.hazia.amicorum.domain.Friend
 import com.hazia.amicorum.domain.Tag
+import com.hazia.amicorum.lock.AppLockGate
+import com.hazia.amicorum.lock.FakeAuthenticator
 import com.hazia.amicorum.ui.sheets.Toaster
 import com.hazia.amicorum.ui.sheets.setThemed
 import com.hazia.amicorum.ui.sheets.settle
@@ -223,6 +228,79 @@ class VaultStepsTest {
         compose.settle()
         assertEquals(null, clipText())
         compose.onAllNodesWithTag("vault-recovery-key").assertCountEquals(0)
+    }
+
+    // The real lock: the gate takes the steps off the screen, and unlocking brings back the
+    // same step with the same key, still on the clipboard. The sheet's flag is saveable, as home's.
+    @Test fun aSetupInProgressComesBackOnTheSameStepAfterTheAppLock() {
+        val vault = session()
+        runBlocking { vault.refresh() }
+        val auth = FakeAuthenticator(answer = null)
+        var locked by mutableStateOf(false)
+        compose.setThemed {
+            AppLockGate(locked, authenticate = { done -> auth.authenticate(android.app.Activity(), done) }, onUnlocked = { locked = false }) {
+                val state by vault.state.collectAsState()
+                var open by rememberSaveable { mutableStateOf(true) }
+                VaultSteps(vault, state, open, onClosed = { open = false }, chooseFolder = {})
+            }
+        }
+        compose.settle()
+        startNew()
+        choosePassphrase("blue kettle moss river")
+        val key = shownKey()
+        compose.onNodeWithTag("vault-copy").performClick()
+        val copied = clipText()
+        locked = true
+        compose.settle()
+        compose.onAllNodesWithTag("vault-recovery-key").assertCountEquals(0)
+        compose.runOnIdle { auth.pending!!(true) }
+        compose.settle()
+        assertEquals(key, shownKey())
+        assertEquals(copied, clipText())
+    }
+
+    // Another device's vault arriving changes the folder's state: the setup made here is dropped
+    // for its unlock, and the key copied for it, which opens nothing, leaves the clipboard.
+    @Test fun anotherDevicesVaultArrivingDropsTheSetupAndItsCopiedKey() {
+        val vault = session()
+        show(vault)
+        startNew()
+        choosePassphrase("blue kettle moss river")
+        compose.onNodeWithTag("vault-copy").performClick()
+        assertTrue(clipText() != null)
+        KeyVault(disk, DeviceKeyFile(tmp.newFolder().resolve("other.json"), FakeDeviceWrap())) { testKdf() }
+            .setup("green door under the hill".toCharArray())
+        runBlocking { vault.retry() }
+        compose.settle()
+        assertEquals(null, clipText())
+        compose.onNodeWithText("Unlock this folder").assertExists()
+    }
+
+    // A finish cut short after the key was accepted (here the folder refusing the write; the app
+    // lock mid-finish skips the clearing the same way) still leaves no key once the steps close.
+    @Test fun aFinishThatFailedLeavesNoKeyOnTheClipboardOnceClosed() {
+        val vault = session()
+        show(vault)
+        startNew()
+        choosePassphrase("blue kettle moss river")
+        val key = shownKey()
+        compose.onNodeWithTag("vault-copy").performClick()
+        val copied = clipText()!!
+        compose.onNodeWithTag("vault-key-continue").performClick()
+        compose.settle()
+        // The owner copies the key back from where they saved it, to paste it here.
+        org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText("key", copied))
+        disk.beforeWrite = { if (it == Vault.HEADER_PATH) throw FolderException(FolderError.WRITE_FAILED) }
+        compose.onNodeWithTag("vault-check-field").performTextInput(key)
+        compose.onNodeWithTag("vault-check").performClick()
+        compose.settle()
+        compose.onNodeWithText("Something went wrong reading the folder. Try again in a moment.").assertExists()
+        assertFalse(vault.state.value is VaultState.Unlocked)
+        assertEquals(copied, clipText())
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.settle()
+        assertEquals(null, clipText())
     }
 
     @Test fun showingTheKeyAgainKeepsTheSameKey() {

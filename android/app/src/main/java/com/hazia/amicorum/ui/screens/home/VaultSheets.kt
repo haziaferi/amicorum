@@ -101,12 +101,12 @@ fun VaultSteps(
     inSyncFolder: (Uri) -> Boolean = { false },
 ) {
     val context = LocalContext.current
-    // A key copied and then abandoned opens nothing; it is not left on the clipboard either,
-    // from the key step or the check after it: closed, or dropped for a new state or a new look
-    // at the folder. A key the check accepted is the vault's: kept.
+    // Steps that end, closed or dropped for a new state or a new look at the folder, leave no
+    // copy of their key on the clipboard, whether the setup finished or not: a finish cut short
+    // (the app lock during "Check and finish", a failed write) skips its own clearing. The data
+    // key is zeroed only if the check never accepted it; once accepted it is the vault's.
     fun abandon(s: VaultStep) {
         val pending = (s as? VaultStep.Key)?.pending ?: (s as? VaultStep.Check)?.pending ?: return
-        if (pending.committed) return
         clearIfOurs(context, pending.recoveryKey)
         pending.discard()
     }
