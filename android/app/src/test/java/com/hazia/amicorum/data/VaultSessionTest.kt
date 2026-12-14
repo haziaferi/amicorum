@@ -391,4 +391,29 @@ class VaultSessionTest {
         assertEquals(ImportCheck.Encrypted, phone.backup.parse(stored, null))
         assertEquals(ImportCheck.Encrypted, Install().backup.parse(stored, saved.fileName))   // locked
     }
+
+    /** R49: the way in for forgetmenot's people is its plain backup, imported into a set-up vault. */
+    @Test fun aForgetmenotBackupImportsIntoTheVaultEncrypted() = runBlocking {
+        val phone = Install()
+        phone.coldStart()
+        phone.setUp()
+        val ana = """{"id":"ana1","name":"Ana","tags":[],"cadenceDays":30,"contacts":[{"id":"c1","date":"2026-11-02T12:00:00.000Z","kind":"call"}],""" +
+            """"notes":[{"id":"n1","date":"2026-11-03T09:00:00.000Z","text":"Moved to Porto"}],"dates":[],"gifts":[],"updatedAt":1}"""
+        val plain = kotlinx.serialization.json.JsonObject(mapOf(
+            "version" to JsonPrimitive(1),
+            Keys.FRIEND_INDEX to JsonPrimitive("""["ana1"]"""),
+            Keys.FRIEND_PREFIX + "ana1" to JsonPrimitive(ana),
+        )).toString()
+
+        val check = phone.backup.parse(plain, "forgetmenot-backup-2026-12-14-a1b2.json")
+        assertTrue(check is ImportCheck.Ready)
+        phone.backup.apply((check as ImportCheck.Ready).data)
+        phone.store.flushWrites()
+
+        val f = phone.records.getFriend("ana1")!!
+        assertEquals("Ana", f.name)
+        assertEquals(listOf("Moved to Porto"), f.notes.map { it.text })
+        assertEquals("call", f.contacts.single().kind)
+        assertEquals("nothing of the backup is left in plain text", emptyList<String>(), plainTextOnDisk())
+    }
 }

@@ -103,7 +103,7 @@ object RecentChanges {
     fun reset() { _changes.value = emptyList(); clock = System::currentTimeMillis }
 }
 
-/** Reverses adding an entry to a friend's contacts, notes or dates. */
+/** Reverses adding an entry to a friend's contacts, notes, dates or facts. */
 fun undoAddedEntry(records: Records, friendId: String, list: EntryList, entryId: String): () -> Unit = {
     val f = records.getFriend(friendId)
     if (f != null && list.ids(f).contains(entryId)) records.saveFriend(list.without(f, entryId))
@@ -117,18 +117,20 @@ fun undoRemovedContact(records: Records, friendId: String, entry: Contact): () -
 
 /** The friend lists an undoable entry can be added to. */
 enum class EntryList {
-    CONTACTS, NOTES, DATES;
+    CONTACTS, NOTES, DATES, FACTS;
 
     internal fun ids(f: Friend): List<String> = when (this) {
         CONTACTS -> f.contacts.map { it.id }
         NOTES -> f.notes.map { it.id }
         DATES -> f.dates.map { it.id }
+        FACTS -> f.facts.map { it.id }
     }
 
     internal fun without(f: Friend, id: String): Friend = when (this) {
         CONTACTS -> f.copy(contacts = f.contacts.filter { it.id != id })
         NOTES -> f.copy(notes = f.notes.filter { it.id != id })
         DATES -> f.copy(dates = f.dates.filter { it.id != id })
+        FACTS -> f.copy(facts = f.facts.filter { it.id != id })
     }
 }
 

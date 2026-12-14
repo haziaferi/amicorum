@@ -32,6 +32,7 @@ import androidx.compose.foundation.selection.toggleable
 import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.domain.CADENCE_PRESETS
 import com.hazia.amicorum.domain.CONTACT_KINDS
+import com.hazia.amicorum.domain.FACT_LABELS
 import com.hazia.amicorum.domain.FriendDate
 import com.hazia.amicorum.domain.Note
 import com.hazia.amicorum.domain.addContact
@@ -46,7 +47,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 // Port of the friend sheets in www/js/ui/sheets.js: cadence, add-a-date, log-date, kind and
-// note. Each saves on its own, records its change for undo and toasts, as the JS did, so the
+// note, plus Amicorum's fact sheet. Each but the fact sheet saves on its own, records its change for undo and toasts, as the JS did, so the
 // screens that open them (home, detail, add) only decide when.
 
 // ── cadence ─────────────────────────────────────────────────────────────────
@@ -146,6 +147,57 @@ fun DateSheet(records: Records, friendId: String, onDismiss: () -> Unit, today: 
             Toaster.showWithUndo("Added “${entry.label}”")
         }
     }
+}
+
+// ── a fact ──────────────────────────────────────────────────────────────────
+
+/**
+ * "Add a fact" or, with [label] and [text] given, "Edit fact": what it is (typed, or one tap on a
+ * suggested label) and what is known. [onSave] gets both as typed; blank text just closes. The
+ * caller saves, so this sheet serves adding and editing alike.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FactSheet(
+    title: String,
+    onSave: (label: String, text: String) -> Unit,
+    onDismiss: () -> Unit,
+    label: String = "",
+    text: String = "",
+) {
+    var l by rememberSaveable { mutableStateOf(label) }
+    var t by rememberSaveable { mutableStateOf(text) }
+    AppSheet(title, onDismiss) { close ->
+        FieldLabel("What it is")
+        FlowRow(
+            Modifier.padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppTheme.sizes.chipGap),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (s in FACT_LABELS) ChoiceChip(s, l.trim() == s, onClick = { l = if (l.trim() == s) "" else s }, pickOne = true)
+        }
+        OutlinedTextField(
+            value = l, onValueChange = { l = it },
+            modifier = Modifier.fillMaxWidth().testTag(FactSheetTags.LABEL),
+            placeholder = { Text("Or type one: Favourite band, Birthday plans") }, singleLine = true,
+        )
+        FieldLabel("What you know")
+        OutlinedTextField(
+            value = t, onValueChange = { t = it },
+            modifier = Modifier.fillMaxWidth().testTag(FactSheetTags.TEXT),
+            placeholder = { Text("Peanuts. Carries an EpiPen") },
+            minLines = 2,
+        )
+        SheetSaveButton("Save") {
+            if (t.isNotBlank()) onSave(l, t)
+            close()
+        }
+    }
+}
+
+object FactSheetTags {
+    const val LABEL = "fact-label"
+    const val TEXT = "fact-text"
 }
 
 // ── log a past reach-out ────────────────────────────────────────────────────

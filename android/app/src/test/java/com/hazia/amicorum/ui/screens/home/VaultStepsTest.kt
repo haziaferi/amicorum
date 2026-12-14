@@ -463,6 +463,8 @@ class VaultStepsTest {
         disk.disk["friend_index.json"] = "[]"
         show(session())
         compose.onNodeWithText("This folder isn’t encrypted").assertExists()
+        // R49: it says how to bring forgetmenot's people in, through a backup.
+        compose.onNodeWithText(PLAIN_FOLDER_STEPS).assertExists()
         compose.onNodeWithText("Choose another folder").assertExists()
     }
 }

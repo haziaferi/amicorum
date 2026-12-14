@@ -41,7 +41,7 @@ class JsParityTest {
             """"snoozedUntil":null,"archived":false,"phone":"+39 123","email":null,"birthday":"1900-02-09","anniversary":null,""" +
             """"messageChannel":"signal","avatar":null,"contacts":[{"id":"c1","date":"2026-10-01T10:00:00.000Z","kind":"call"},""" +
             """{"id":"c2","date":"2026-10-02T10:00:00.000Z"}],"notes":[{"id":"n1","date":"2026-10-01T10:00:00.000Z","text":"hi"}],""" +
-            """"gifts":[{"id":"g1","text":"socks","addedAt":"2025-10-09T08:53:20.000Z"}],"createdAt":1750000000000,"updatedAt":1760000000000}"""
+            """"gifts":[{"id":"g1","text":"socks","addedAt":"2025-10-09T08:53:20.000Z"}],"facts":[],"createdAt":1750000000000,"updatedAt":1760000000000}"""
         val f = DomainJson.decodeFromString(Friend.serializer(), json)
         assertEquals("signal", f.messageChannel)
         assertNull(f.contacts[1].kind)

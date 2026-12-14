@@ -591,16 +591,21 @@ fun OldVaultSheet(vault: VaultSession, onClosed: () -> Unit) {
     }
 }
 
+/**
+ * What a plain folder's sheet says (R49): Amicorum never encrypts a forgetmenot folder in place,
+ * and a forgetmenot backup already imports, so the way in is a backup into an empty folder.
+ */
+internal const val PLAIN_FOLDER_STEPS =
+    "It holds data that isn’t encrypted, probably from forgetmenot, and Amicorum leaves it as it is. To bring those people in: " +
+        "in forgetmenot, Settings → Export backup; here, choose an empty folder and set it up; then Settings → Import backup " +
+        "and pick that backup from the forgetmenot folder’s backups folder. It is encrypted as it comes in."
+
 @Composable
 private fun FolderStateSheet(state: VaultState, onDismiss: () -> Unit, onRetry: () -> Unit, onWatch: suspend () -> Unit, onChooseFolder: () -> Unit) {
     // A sync app copies files in any order: records can land before the vault file. Keep looking.
     if (state == VaultState.HeaderMissing) WatchFolder(onWatch)
     val (title, body, retry) = when (state) {
-        VaultState.PlainData -> Triple(
-            "This folder isn’t encrypted",
-            "It holds data that isn’t encrypted, probably from forgetmenot. Amicorum keeps everything encrypted; bringing that data in comes in a later version. For now, choose an empty folder.",
-            false,
-        )
+        VaultState.PlainData -> Triple("This folder isn’t encrypted", PLAIN_FOLDER_STEPS, false)
         VaultState.HeaderMissing -> Triple(
             "The vault file is missing",
             "This folder has encrypted Amicorum data but not its amicorum-vault.json, which is needed to open it. If your sync app is still copying files, wait: this looks again every few seconds.",

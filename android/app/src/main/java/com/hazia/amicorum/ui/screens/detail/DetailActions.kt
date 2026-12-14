@@ -6,6 +6,8 @@ import com.hazia.amicorum.domain.addContact
 import com.hazia.amicorum.domain.isoTimestamp
 import com.hazia.amicorum.domain.localDateISO
 import com.hazia.amicorum.domain.uid
+import com.hazia.amicorum.domain.withFact
+import com.hazia.amicorum.domain.withFactEdited
 import com.hazia.amicorum.ui.sheets.EntryList
 import com.hazia.amicorum.ui.sheets.RecentChanges
 import com.hazia.amicorum.ui.sheets.Toaster
@@ -54,6 +56,44 @@ fun removeGift(records: Records, id: String, giftId: String) {
         if (x != null && x.gifts.none { it.id == entry.id }) records.saveFriend(x.copy(gifts = x.gifts + entry))
     }
     Toaster.showWithUndo("Removed “${entry.text}”")
+}
+
+/** Adds a fact learned [today] (YYYY-MM-DD); blank text adds nothing. Undoable. */
+fun addFact(records: Records, id: String, label: String, text: String, today: String) {
+    val f = records.getFriend(id) ?: return
+    val (updated, fact) = withFact(f, label, text, today) ?: return
+    records.saveFriend(updated)
+    RecentChanges.record("Added “${fact.label}” for ${f.name}", undoAddedEntry(records, id, EntryList.FACTS, fact.id))
+    Toaster.showWithUndo("Added “${fact.label}”")
+}
+
+/** Rewrites a fact; Undo puts the old wording back unless it has been changed again since. */
+fun editFact(records: Records, id: String, factId: String, label: String, text: String, today: String) {
+    val f = records.getFriend(id) ?: return
+    val before = f.facts.firstOrNull { it.id == factId } ?: return
+    val updated = withFactEdited(f, factId, label, text, today) ?: return
+    val after = updated.facts.first { it.id == factId }
+    records.saveFriend(updated)
+    RecentChanges.record("Changed “${before.label}” for ${f.name}") {
+        val x = records.getFriend(id)
+        if (x != null && x.facts.any { it == after }) records.saveFriend(x.copy(facts = x.facts.map { if (it.id == factId) before else it }))
+    }
+    Toaster.showWithUndo("Saved “${after.label}”")
+}
+
+fun removeFact(records: Records, id: String, factId: String) {
+    val f = records.getFriend(id) ?: return
+    val at = f.facts.indexOfFirst { it.id == factId }.takeIf { it >= 0 } ?: return
+    val entry = f.facts[at]
+    records.saveFriend(f.copy(facts = f.facts.filter { it.id != factId }))
+    RecentChanges.record("Removed “${entry.label}” for ${f.name}") {
+        val x = records.getFriend(id)
+        // Back in its old place, so the list reads as it did.
+        if (x != null && x.facts.none { it.id == entry.id }) {
+            records.saveFriend(x.copy(facts = x.facts.toMutableList().apply { add(at.coerceAtMost(size), entry) }))
+        }
+    }
+    Toaster.showWithUndo("Removed “${entry.label}”")
 }
 
 fun removeDate(records: Records, id: String, dateId: String) {

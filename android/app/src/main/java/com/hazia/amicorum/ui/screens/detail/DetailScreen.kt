@@ -53,7 +53,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.hazia.amicorum.data.Records
 import com.hazia.amicorum.domain.CONTACT_KINDS
+import com.hazia.amicorum.domain.Contact
 import com.hazia.amicorum.domain.Friend
+import com.hazia.amicorum.domain.FACT_NO_LABEL
+import com.hazia.amicorum.domain.factsOf
 import com.hazia.amicorum.domain.cadenceLabel
 import com.hazia.amicorum.domain.cadenceOf
 import com.hazia.amicorum.domain.classify
@@ -71,6 +74,7 @@ import com.hazia.amicorum.ui.sheets.AskHost
 import com.hazia.amicorum.ui.sheets.CadenceSheet
 import com.hazia.amicorum.ui.sheets.ChoiceChip
 import com.hazia.amicorum.ui.sheets.DateSheet
+import com.hazia.amicorum.ui.sheets.FactSheet
 import com.hazia.amicorum.ui.sheets.InlineTextButton
 import com.hazia.amicorum.ui.sheets.KindSheet
 import com.hazia.amicorum.ui.sheets.LogDateSheet
@@ -91,6 +95,8 @@ private object Sheet {
     const val ADD_DATE = "add-date"
     const val NOTE = "note"
     const val KIND = "kind:" // + contact id
+    const val FACT_ADD = "fact-add"
+    const val FACT_EDIT = "fact:" // + fact id
 }
 
 /**
@@ -115,7 +121,9 @@ fun DetailScreen(
     val f = remember(rev, friendId) { records.getFriend(friendId) }
     var archivedHere by remember { mutableStateOf(false) }
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
-    var noteFilter by rememberSaveable { mutableStateOf(NoteFilter.ALL) }
+    var range by rememberSaveable { mutableStateOf(TimeRange.ALL) }
+    var kind by rememberSaveable { mutableStateOf(TimelineKind.ALL) }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     val ask = rememberAskState()
     val scope = rememberCoroutineScope()
 
@@ -184,6 +192,8 @@ fun DetailScreen(
                 }
             }
 
+            FactsCard(f, onAdd = { sheet = Sheet.FACT_ADD }, onEdit = { sheet = Sheet.FACT_EDIT + it }, onRemove = { removeFact(records, f.id, it) })
+
             DatesCard(f, at, onWished = { logToday(records, f.id, now = now().toInstant()) }, onRemove = { removeDate(records, f.id, it) }, onAdd = { sheet = Sheet.ADD_DATE })
 
             // Gift ideas.
@@ -216,34 +226,34 @@ fun DetailScreen(
                 onClearSnooze = { clearSnooze(records, f.id) },
             )
 
-            SectionLabel("Reach-outs")
-            HistoryCard(f, at, onKind = { sheet = Sheet.KIND + it }, onRemove = { removeContact(records, f.id, it, now()) })
-
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel("Notes", Modifier.weight(1f))
+                SectionLabel("Timeline", Modifier.weight(1f))
                 SupportIconButton(AppIcon.PLUS, "Add note", { sheet = Sheet.NOTE }, iconSize = 18.dp)
+            }
+            FlowRow(
+                Modifier.padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(AppTheme.sizes.chipGap),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (k in TimelineKind.entries) ChoiceChip(k.label, kind == k, onClick = { kind = k }, pickOne = true)
             }
             FlowRow(
                 Modifier.padding(bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(AppTheme.sizes.chipGap),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                for (filter in NoteFilter.entries) ChoiceChip(filter.label, noteFilter == filter, onClick = { noteFilter = filter }, pickOne = true)
+                for (r in TimeRange.entries) ChoiceChip(r.label, range == r, onClick = { range = r }, pickOne = true)
             }
-            val notes = filterNotes(f.notes, noteFilter, at)
-            if (notes.isEmpty()) Muted("No notes in this range yet.", Modifier.padding(vertical = 8.dp, horizontal = 4.dp))
-            for (n in notes) {
-                DetailCard {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                        Text(
-                            fmtRelative(daysSince(n.date, at)),
-                            style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppTheme.colors.textMuted,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(n.text, Modifier.testTag(DetailTags.NOTE_TEXT), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
+            TimelineCard(
+                entries = timelineOf(f, at, kind, range),
+                filtered = kind != TimelineKind.ALL || range != TimeRange.ALL,
+                showAll = showAll,
+                at = at,
+                onShowAll = { showAll = true },
+                onKind = { sheet = Sheet.KIND + it },
+                onRemoveContact = { removeContact(records, f.id, it, now()) },
+                onRemoveDate = { removeDate(records, f.id, it) },
+            )
 
             TextButton(
                 onClick = {
@@ -274,8 +284,24 @@ fun DetailScreen(
         Sheet.LOG_DATE -> LogDateSheet(records, friendId, onDismiss = { sheet = null }, today = { now().toLocalDate() })
         Sheet.ADD_DATE -> DateSheet(records, friendId, onDismiss = { sheet = null }, today = { now().toLocalDate() })
         Sheet.NOTE -> NoteSheet(records, friendId, onDismiss = { sheet = null }, now = { now().toInstant() })
+        Sheet.FACT_ADD -> FactSheet(
+            "Add a fact",
+            onSave = { label, text -> addFact(records, friendId, label, text, localDateISO(now())) },
+            onDismiss = { sheet = null },
+        )
         else -> if (s.startsWith(Sheet.KIND)) {
             KindSheet(records, friendId, s.removePrefix(Sheet.KIND), onDismiss = { sheet = null })
+        } else if (s.startsWith(Sheet.FACT_EDIT)) {
+            val factId = s.removePrefix(Sheet.FACT_EDIT)
+            val fact = f.facts.firstOrNull { it.id == factId }
+            if (fact == null) LaunchedEffect(Unit) { sheet = null }
+            else FactSheet(
+                "Edit fact",
+                onSave = { label, text -> editFact(records, friendId, factId, label, text, localDateISO(now())) },
+                onDismiss = { sheet = null },
+                label = fact.label,
+                text = fact.text,
+            )
         }
     }
     AskHost(ask)
@@ -364,10 +390,35 @@ private fun QuickAction(icon: androidx.compose.ui.graphics.vector.ImageVector, l
     }
 }
 
+/** What is known about the person, label over text, in the order added; tap to edit; Add a fact. */
+@Composable
+private fun FactsCard(f: Friend, onAdd: () -> Unit, onEdit: (String) -> Unit, onRemove: (String) -> Unit) {
+    val facts = factsOf(f)
+    DetailCard {
+        for (fact in facts) {
+            // A label lost on the way in (a broken backup) reads as a note rather than a blank line.
+            val label = fact.label.ifBlank { FACT_NO_LABEL }
+            CardRow(Modifier.testTag(DetailTags.FACT_ROW), onClick = { onEdit(fact.id) }) {
+                Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                    Muted(label)
+                    Text(fact.text, style = MaterialTheme.typography.bodyMedium)
+                }
+                SupportIconButton(AppIcon.X, "Remove $label", { onRemove(fact.id) }, iconSize = 14.dp)
+            }
+            RowDivider()
+        }
+        CardRow(onClick = onAdd) {
+            Text(if (facts.isEmpty()) "Add what you know: job, pets, allergies…" else "Add a fact", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            RowIcon(DetailIcons.plus)
+        }
+    }
+}
+
 /** Birthday (with Mark as wished on the day), anniversary, the friend's own dates, Add a date. */
 @Composable
 private fun DatesCard(f: Friend, at: ZonedDateTime, onWished: () -> Unit, onRemove: (String) -> Unit, onAdd: () -> Unit) {
-    val dates = sortedDates(f, at)
+    // A one-off that has passed is history now: it is on the timeline instead (R48).
+    val dates = sortedDates(f, at).filter { (d, _) -> !isPastEvent(d, at.toLocalDate()) }
     DetailCard {
         var first = true
         fun divider(): Boolean = (!first).also { first = false }
@@ -474,35 +525,79 @@ private fun RemindersCard(
     }
 }
 
-/** The newest reach-outs with their kind (or How?) and remove; "and N earlier" below. */
+/**
+ * The timeline (R48): reach-outs with their kind (or How?) and remove, notes, and past one-off
+ * dates with remove, newest first; the newest [TIMELINE_SHOWN] until "Show N earlier".
+ */
 @Composable
-private fun HistoryCard(f: Friend, at: ZonedDateTime, onKind: (String) -> Unit, onRemove: (String) -> Unit) {
-    val h = historyOf(f)
+private fun TimelineCard(
+    entries: List<TimelineEntry>,
+    filtered: Boolean,
+    showAll: Boolean,
+    at: ZonedDateTime,
+    onShowAll: () -> Unit,
+    onKind: (String) -> Unit,
+    onRemoveContact: (String) -> Unit,
+    onRemoveDate: (String) -> Unit,
+) {
+    val shown = if (showAll) entries else entries.take(TIMELINE_SHOWN)
     DetailCard {
-        if (h.shown.isEmpty()) Muted("Nothing logged yet.", Modifier.padding(horizontal = 14.dp, vertical = 14.dp))
-        h.shown.forEachIndexed { i, c ->
+        if (shown.isEmpty()) {
+            Muted(if (filtered) "Nothing here in this range yet." else "Nothing logged yet.", Modifier.padding(horizontal = 14.dp, vertical = 14.dp))
+        }
+        shown.forEachIndexed { i, e ->
             if (i > 0) RowDivider()
-            val day = shortDate(c.date, at)
-            val kind = c.kind?.let { CONTACT_KINDS[it] }
-            CardRow {
-                Text(
-                    buildAnnotatedString {
-                        append("$day ")
-                        withStyle(SpanStyle(color = AppTheme.colors.textMuted)) { append("· " + fmtRelative(daysSince(c.date, at))) }
-                    },
-                    Modifier.weight(1f).testTag(DetailTags.HISTORY_DATE),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                InlineTextButton(
-                    kind?.label ?: "How?",
-                    Modifier.semantics {
-                        contentDescription = if (kind != null) "${kind.label} on $day. Change" else "Say how you reached out on $day"
-                    },
-                    color = if (kind != null) MaterialTheme.colorScheme.primary else AppTheme.colors.textMuted,
-                ) { onKind(c.id) }
-                SupportIconButton(AppIcon.X, "Remove the reach-out on $day", { onRemove(c.id) }, iconSize = 14.dp)
+            when (e) {
+                is TimelineEntry.ReachOut -> ReachOutRow(e.contact, at, onKind, onRemoveContact)
+                is TimelineEntry.NoteEntry -> Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Text(
+                        "Note · " + fmtRelative(daysSince(e.note.date, at)),
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppTheme.colors.textMuted,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(e.note.text, Modifier.testTag(DetailTags.NOTE_TEXT), style = MaterialTheme.typography.bodyMedium)
+                }
+                is TimelineEntry.Event -> CardRow {
+                    val label = e.date.label.ifEmpty { "A date" }
+                    Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+                        Text(label, Modifier.testTag(DetailTags.EVENT_LABEL), style = MaterialTheme.typography.bodyMedium)
+                        Muted(shortDate(e.date.dateISO + "T12:00:00", at))
+                    }
+                    SupportIconButton(AppIcon.X, "Remove $label", { onRemoveDate(e.date.id) }, iconSize = 14.dp)
+                }
             }
         }
-        if (h.earlier > 0) Muted("and ${h.earlier} earlier", Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+        val earlier = entries.size - shown.size
+        if (earlier > 0) {
+            RowDivider()
+            CardRow(Modifier.testTag(DetailTags.TIMELINE_MORE), onClick = onShowAll) {
+                Text("Show $earlier earlier", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                RowIcon(DetailIcons.chevronDown, 18.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReachOutRow(c: Contact, at: ZonedDateTime, onKind: (String) -> Unit, onRemove: (String) -> Unit) {
+    val day = shortDate(c.date, at)
+    val kind = c.kind?.let { CONTACT_KINDS[it] }
+    CardRow {
+        Text(
+            buildAnnotatedString {
+                append("$day ")
+                withStyle(SpanStyle(color = AppTheme.colors.textMuted)) { append("· " + fmtRelative(daysSince(c.date, at))) }
+            },
+            Modifier.weight(1f).testTag(DetailTags.HISTORY_DATE),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        InlineTextButton(
+            kind?.label ?: "How?",
+            Modifier.semantics {
+                contentDescription = if (kind != null) "${kind.label} on $day. Change" else "Say how you reached out on $day"
+            },
+            color = if (kind != null) MaterialTheme.colorScheme.primary else AppTheme.colors.textMuted,
+        ) { onKind(c.id) }
+        SupportIconButton(AppIcon.X, "Remove the reach-out on $day", { onRemove(c.id) }, iconSize = 14.dp)
     }
 }

@@ -79,6 +79,16 @@ private fun validateRecord(k: String, id: String, v: JsonElement): JsonObject? {
     (r["gifts"] as? JsonArray)?.let { arr ->
         r["gifts"] = JsonArray(arr.filter { g -> g is JsonObject && isValidId(g["id"].stringOrNull()) && !g["text"].stringOrNull().isNullOrBlank() })
     }
+    // A fact needs an id and some text; a label or learned day of the wrong type is dropped from it.
+    (r["facts"] as? JsonArray)?.let { arr ->
+        r["facts"] = JsonArray(arr.mapNotNull { fact ->
+            if (fact !is JsonObject || !isValidId(fact["id"].stringOrNull()) || fact["text"].stringOrNull().isNullOrBlank()) return@mapNotNull null
+            var kept: JsonObject = fact
+            if ("label" in kept && kept["label"].stringOrNull() == null) kept = JsonObject(kept - "label")
+            if ("learned" in kept && kept["learned"] !is JsonNull && !isIsoDay(kept["learned"])) kept = JsonObject(kept - "learned")
+            kept
+        })
+    }
     // An unknown kind on a reach-out is dropped; the reach-out itself still counts.
     (r["contacts"] as? JsonArray)?.let { arr ->
         r["contacts"] = JsonArray(arr.map { c ->
@@ -87,7 +97,7 @@ private fun validateRecord(k: String, id: String, v: JsonElement): JsonObject? {
     }
 
     val arrays = when {
-        k.startsWith(Keys.FRIEND_PREFIX) -> listOf("contacts", "notes", "tags", "dates", "gifts")
+        k.startsWith(Keys.FRIEND_PREFIX) -> listOf("contacts", "notes", "tags", "dates", "gifts", "facts")
         k.startsWith(Keys.GROUP_PREFIX) -> listOf("memberIds", "events")
         else -> emptyList()
     }
