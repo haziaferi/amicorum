@@ -10,11 +10,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -178,8 +180,10 @@ class VaultStepsTest {
         .getSystemService(android.content.ClipboardManager::class.java).primaryClip
         ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.takeIf { it.isNotEmpty() }
 
-    // The app lock takes home, and the steps with it, off the screen: close() never runs.
-    @Test fun aKeyCopiedWhenTheStepsLeaveTheScreenIsTakenOffTheClipboard() {
+    // The app lock takes home, and the steps with it, off the screen, often while the owner is
+    // in a password manager pasting the key: the setup and the copy are both still there after,
+    // and the saved key finishes it.
+    @Test fun aSetupInProgressOutlastsTheStepsLeavingTheScreen() {
         val vault = session()
         runBlocking { vault.refresh() }
         var shown by mutableStateOf(true)
@@ -190,11 +194,35 @@ class VaultStepsTest {
         compose.settle()
         startNew()
         choosePassphrase("blue kettle moss river")
+        val key = shownKey()
         compose.onNodeWithTag("vault-copy").performClick()
-        assertTrue(clipText() != null)
         shown = false
         compose.settle()
+        assertTrue(clipText() != null)
+        shown = true
+        compose.settle()
+        assertEquals(key, shownKey())
+        compose.onNodeWithTag("vault-key-continue").performClick()
+        compose.settle()
+        compose.onNodeWithTag("vault-check-field").performTextInput(key)
+        compose.onNodeWithTag("vault-check").performClick()
+        compose.waitUntil(5000) { vault.state.value is VaultState.Unlocked }
+        assertTrue(Vault.HEADER_PATH in disk.disk)
+    }
+
+    // A new look at the folder (another folder picked) starts the steps over: the key made for
+    // the setup it drops opens nothing, so it leaves the clipboard.
+    @Test fun aNewLookAtTheFolderDropsTheSetupAndItsCopiedKey() {
+        val vault = session()
+        show(vault)
+        startNew()
+        choosePassphrase("blue kettle moss river")
+        compose.onNodeWithTag("vault-copy").performClick()
+        assertTrue(clipText() != null)
+        runBlocking { vault.refresh() }
+        compose.settle()
         assertEquals(null, clipText())
+        compose.onAllNodesWithTag("vault-recovery-key").assertCountEquals(0)
     }
 
     @Test fun showingTheKeyAgainKeepsTheSameKey() {
@@ -235,8 +263,11 @@ class VaultStepsTest {
         compose.onNodeWithTag("vault-unlock-switch").performClick()
         compose.settle()
         compose.onNodeWithTag("vault-unlock-key").performTextInput(made.recoveryKey!!)
+        // No toast host here, so an earlier test's toast is still the current one; and the
+        // unlock's own toast follows the state change, so the state alone can be seen first.
+        Toaster.reset()
         compose.onNodeWithTag("vault-unlock").performClick()
-        compose.waitUntil(5000) { vault.state.value is VaultState.Unlocked }
+        compose.waitUntil(5000) { vault.state.value is VaultState.Unlocked && Toaster.current.value != null }
         // The passphrase cannot be changed in the app yet, so the toast must not send anyone to Settings.
         assertEquals(RECOVERY_UNLOCKED, Toaster.current.value?.text)
         assertFalse(RECOVERY_UNLOCKED.contains("Settings"))
