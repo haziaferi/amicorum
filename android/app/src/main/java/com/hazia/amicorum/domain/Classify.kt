@@ -13,15 +13,17 @@ data class Classification(val days: Int, val pct: Double, val section: Section, 
 
 /**
  * The entry with the greatest date, wherever it sits in the list (a back-dated log lands
- * anywhere). Ties and unparseable dates keep the earlier entry, as the JS reduce does.
+ * anywhere). Ties keep the earlier entry. An entry whose date does not parse never wins over
+ * one that does: otherwise one bad first entry (a foreign writer, an old backup) would hide every
+ * real log and read as "today". With no date parsing at all, the first entry stands.
  */
 fun latestContact(f: Friend): Contact? {
     if (f.contacts.isEmpty()) return null
     var best = f.contacts[0]
     var bestAt = parseInstant(best.date)
     for (c in f.contacts.drop(1)) {
-        val at = parseInstant(c.date)
-        if (at != null && bestAt != null && at.isAfter(bestAt)) { best = c; bestAt = at }
+        val at = parseInstant(c.date) ?: continue
+        if (bestAt == null || at.isAfter(bestAt)) { best = c; bestAt = at }
     }
     return best
 }

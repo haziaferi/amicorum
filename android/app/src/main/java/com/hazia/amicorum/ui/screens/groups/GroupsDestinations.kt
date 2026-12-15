@@ -24,7 +24,8 @@ fun GroupsDestination(navController: NavHostController, entry: NavBackStackEntry
     val message by entry.savedStateHandle.getStateFlow<String?>(TOAST_KEY, null).collectAsStateWithLifecycle()
     GroupsScreen(
         records = records,
-        onBack = { navController.popBackStack() },
+        // Only while on top: a second tap during the exit would pop home and leave nothing.
+        onBack = { if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack() },
         onOpenGroup = { id -> navController.navigate(GroupDetailRoute(id)) },
         message = message,
         onMessageShown = { entry.savedStateHandle[TOAST_KEY] = null },

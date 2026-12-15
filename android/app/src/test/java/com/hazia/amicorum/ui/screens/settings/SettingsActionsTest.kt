@@ -53,9 +53,48 @@ class SettingsActionsTest {
         assertFalse(import("""{"version":99,"fm_settings":"{}"}""", yes = true))
         assertEquals("This backup is from a newer Amicorum — update the app first", toastText())
         assertFalse(import("""{"version":1}""", yes = true))
-        assertEquals("That file doesn’t look like a Amicorum backup", toastText())
+        assertEquals("That file doesn’t look like an Amicorum backup", toastText())
         assertFalse(import("""{"version":1,"fm_friend_index":"{not json"}""", yes = true))
         assertEquals("That backup file looks corrupted or tampered with — nothing was imported", toastText())
+    }
+
+    // R43: shut, an import would reach memory only and be reloaded over at the unlock, and the
+    // export's "choose a sync folder" would send the user the wrong way.
+    @Test fun withTheDataShutBackupSaysToOpenItFirstAndChangesNothing() = runBlocking {
+        env.records.saveFriend(Friend(id = "ann", name = "Ann"))
+        val text = backupText()
+        val shut = SettingsActions(env.records, env.session, env.backup, closed = { com.hazia.amicorum.data.Closed.LOCKED })
+        // Answered "no" if it asks, so a broken guard fails here instead of waiting forever.
+        val job = async { shut.importText(text, ask) }
+        repeat(100) { if (ask.request == null && !job.isCompleted) yield() }
+        val asked = ask.request?.title
+        ask.request?.let { ask.answer(false) }
+        assertFalse(job.await())
+        assertEquals(null, asked)
+        assertEquals(SHUT_BACKUP, toastText())
+        assertEquals(listOf("Ann"), env.records.listFriends().map { it.name })
+        shut.export()
+        assertEquals(SHUT_BACKUP, toastText())
+        env.store.flushWrites()
+        assertFalse(env.fs.disk.keys.any { it.startsWith("backups/") })
+    }
+
+    // Shut, this vault's own encrypted backup cannot be opened either: the toast says to open the
+    // data, not that the file is "locked with another folder's key".
+    @Test fun withTheDataShutAnEncryptedBackupSaysToOpenTheDataFirst() = runBlocking {
+        val shut = SettingsActions(env.records, env.session, env.backup, closed = { com.hazia.amicorum.data.Closed.LOCKED })
+        assertFalse(shut.importText("${com.hazia.amicorum.data.crypto.FileCipher.MAGIC}sealed", ask, "amicorum-backup.json"))
+        assertEquals(SHUT_BACKUP, toastText())
+        assertTrue(shut.importShut())
+    }
+
+    // Before the folder's vault is set up nothing can be written to it, so an export could only fail.
+    @Test fun beforeTheVaultIsSetUpExportSaysToFinishSetupFirst() = runBlocking {
+        val pending = SettingsActions(env.records, env.session, env.backup, closed = { null }, setupPending = { true })
+        pending.export()
+        assertEquals(SETUP_BACKUP, toastText())
+        env.store.flushWrites()
+        assertFalse(env.fs.disk.keys.any { it.startsWith("backups/") })
     }
 
     @Test fun importAsksAndADeclineChangesNothing() {

@@ -113,6 +113,15 @@ private fun validateRecord(k: String, id: String, v: JsonElement): JsonObject? {
     return JsonObject(r)
 }
 
+/**
+ * A record as a backup writes it: a cadence the import would refuse (not a number over 0, which
+ * the app reads as none) is left out, so the app's own backup always imports. Other keys as they are.
+ */
+internal fun exportable(k: String, v: JsonElement): JsonElement =
+    if (RECORD_PREFIXES.any { k.startsWith(it) } && v is JsonObject && "cadenceDays" in v && !(jsNumber(v["cadenceDays"]) > 0))
+        JsonObject(v - "cadenceDays")
+    else v
+
 private fun JsonElement?.stringOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private fun isIsoDay(e: JsonElement?): Boolean = e.stringOrNull()?.let(ISO_DAY::matches) == true

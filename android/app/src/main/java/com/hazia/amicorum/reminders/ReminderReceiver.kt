@@ -27,8 +27,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 Log.w(TAG, "unreadable reminder", e)
                 return
             }
-            ReminderNotifications.post(context, r)
-            ReminderScheduler.markDelivered(context, r)
+            ReminderScheduler.showOnce(context, r)
             return
         }
         if (action == ACTION_HEARTBEAT) {

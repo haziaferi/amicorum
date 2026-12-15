@@ -147,8 +147,9 @@ data class Settings(
 
 /**
  * A cadence read the way JS `Number()` reads it: a number or a numeric string (a backup may
- * carry `"30"`, which validateBackupData accepts) gives its integer part; anything else is null,
- * so [cadenceOf] falls back to the default exactly as the JS does for NaN.
+ * carry `"30"`, which validateBackupData accepts) gives its integer part; anything else, and
+ * anything under one day, is null, so [cadenceOf] falls back to the default exactly as the JS
+ * does for NaN, and a save never writes a 0 that the app's own backup check would refuse.
  */
 object JsNumberIntSerializer : KSerializer<Int?> {
     override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("JsNumberInt", PrimitiveKind.INT).nullable
@@ -158,7 +159,8 @@ object JsNumberIntSerializer : KSerializer<Int?> {
         val p = decoder.decodeJsonElement() as? JsonPrimitive ?: return null
         if (p is JsonNull) return null
         val n = p.booleanOrNull?.let { if (it) 1.0 else 0.0 } ?: p.content.trim().toDoubleOrNull()
-        return n?.takeIf { it.isFinite() }?.toInt()
+        // Under one day is no cadence: 0.5 would become 0, which the backup check refuses.
+        return n?.takeIf { it.isFinite() }?.toInt()?.takeIf { it > 0 }
     }
 
     override fun serialize(encoder: Encoder, value: Int?) {

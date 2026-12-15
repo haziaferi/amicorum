@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,14 +100,26 @@ fun VaultSteps(
     chooseFolder: () -> Unit,
     inSyncFolder: (Uri) -> Boolean = { false },
 ) {
-    var step by remember(state) { mutableStateOf(firstStep(state)) }
+    val context = LocalContext.current
+    // Steps that end, closed or dropped for a new state or a new look at the folder, leave no
+    // copy of their key on the clipboard, whether the setup finished or not: a finish cut short
+    // (the app lock during "Check and finish", a failed write) skips its own clearing. The data
+    // key is zeroed only if the check never accepted it; once accepted it is the vault's.
+    fun abandon(s: VaultStep) {
+        val pending = (s as? VaultStep.Key)?.pending ?: (s as? VaultStep.Check)?.pending ?: return
+        clearIfOurs(context, pending.recoveryKey)
+        pending.discard()
+    }
+    // Held by the session, so the steps outlive home leaving the screen (the app lock).
+    val looked by vault.looked.collectAsState()
+    var step by remember(state, looked) {
+        vault.keepSteps(state, create = { mutableStateOf(firstStep(state)) }, drop = { abandon(it.value) })
+    }
     val current = step.takeIf { open && state.needsOwner() } ?: return
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
 
     fun close() {
-        (step as? VaultStep.Key)?.pending?.discard()
-        (step as? VaultStep.Check)?.pending?.discard()
+        abandon(step)
         step = firstStep(state)
         onClosed()
     }

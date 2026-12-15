@@ -8,6 +8,10 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -232,6 +236,24 @@ class SheetsUiTest {
     }
 
     // ── contacts import ──
+
+    // A second tap while the sheet slides away would import every contact again; the import has no undo.
+    @Test fun aSecondTapOnImportWhileTheSheetSlidesAwayImportsNothingMore() {
+        val candidates = importCandidates(listOf(ImportCandidate("Bo"), ImportCandidate("Bea")))
+        compose.setThemed { ContactsImportSheet(r, candidates, onDismiss = {}, onImported = {}) }
+        compose.onNodeWithText("Select all").performClick()
+        val button = compose.onNodeWithText("Import 2 selected").fetchSemanticsNode()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Import 2 selected").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        // Still on screen, mid-slide, but it takes neither the TalkBack action nor a tap.
+        compose.onAllNodesWithText("Import 2 selected").assertCountEquals(0)
+        // The sheet is its own window: its root is the last one.
+        compose.onAllNodes(androidx.compose.ui.test.isRoot()).onLast().performTouchInput { click(button.boundsInRoot.center) }
+        compose.mainClock.autoAdvance = true
+        compose.settle()
+        assertEquals(listOf("Bea", "Bo"), r.listFriends().map { it.name }.sorted())
+    }
 
     @Test fun contactsImportSelectsUnderTheSearchAndImportsTheChosen() {
         r.saveFriend(Friend(id = "x", name = "Ann", phone = "1"))

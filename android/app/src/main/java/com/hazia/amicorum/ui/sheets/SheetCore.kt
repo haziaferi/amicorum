@@ -56,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -123,7 +125,8 @@ fun FocusWhenSettled(focus: FocusRequester) {
 /**
  * A modal bottom sheet with a heading and a Close button. Every way it closes (Close, back,
  * scrim tap, swipe, or [content]'s own `close()`) ends in [onDismiss], once, which is where the
- * per-sheet hooks of closeOverlay() go. The sheet's pane is named from [title] at open time, as
+ * per-sheet hooks of closeOverlay() go. From the moment it starts to slide away, however that
+ * began, it takes no taps, keys or TalkBack actions, so an action can run only once. The sheet's pane is named from the live [title], as
  * openOverlay() copied the live heading into aria-label; the title is announced and takes focus
  * as it opens, and [focusTitle] false leaves focus to the content (a prompt's text field).
  */
@@ -153,6 +156,9 @@ fun AppSheet(
     val token = remember { SheetStack.push() }
     DisposableEffect(token) { onDispose { SheetStack.pop(token) } }
     val settled = remember { derivedStateOf { state.currentValue == SheetValue.Expanded && state.targetValue == SheetValue.Expanded } }
+    // Back, a scrim tap and a swipe report the dismissal only once the slide has ended; from its
+    // start, heading for Hidden from an open sheet is closing too.
+    val leaving by remember { derivedStateOf { closing || (state.currentValue != SheetValue.Hidden && state.targetValue == SheetValue.Hidden) } }
 
     ModalBottomSheet(
         onDismissRequest = { if (!closing) { closing = true; onDismiss() } },
@@ -173,12 +179,21 @@ fun AppSheet(
                         .padding(horizontal = 20.dp)
                         .padding(bottom = 16.dp)
                         .navigationBarsPadding()
-                        .semantics { paneTitle = title },
+                        .semantics { paneTitle = title }
+                        // Closing, the sheet takes no more actions: it still shows for the slide,
+                        // and a second tap on "Import 12 selected" would import 24 (TalkBack's
+                        // double tap goes through the actions, and Enter through the keys, so
+                        // those go too).
+                        .onPreviewKeyEvent { leaving }
+                        .then(if (leaving) Modifier.clearAndSetSemantics { } else Modifier),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     SheetTitle(title, close, focus = focusTitle)
                     content(close)
                 }
+                if (leaving) Box(Modifier.matchParentSize().pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                })
                 ToastHost(Modifier.align(Alignment.BottomCenter))
             }
         }

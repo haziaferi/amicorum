@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -53,12 +55,44 @@ class ReminderScheduler(
         if (r.store.writesBlocked) return
         // As the JS: without the notification grant the pass returns before cancelling anything.
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-        val plan = try {
-            if (!r.store.hasGrant) emptyList() else planReminders(r.getSettings(), r.listFriends(), r.listGroups(), clock())
+        val now = clock()
+        val (plan, dueToday) = try {
+            if (!r.store.hasGrant) emptyList<Reminder>() to emptyList()
+            else {
+                val settings = r.getSettings()
+                val friends = r.listFriends()
+                val groups = r.listGroups()
+                // Planned from midnight: what the records still hold due today, up to now.
+                val midnight = now.toLocalDate().atStartOfDay(now.zone)
+                val nowMs = now.toInstant().toEpochMilli()
+                planReminders(settings, friends, groups, now) to
+                    planReminders(settings, friends, groups, midnight).filter { it.atMs <= nowMs }
+            }
         } catch (e: Exception) {
             return fail(e)
         }
-        executor.execute { apply(plan) }
+        executor.execute { apply(plan, dueToday) }
+    }
+
+    /**
+     * Today's nudges that were armed and never shown, and are still due. The new plan starts from
+     * now, so a rebuild after 09:00 holds tomorrow's or next year's occurrence; were the old alarm
+     * cancelled before it fired (an inexact alarm runs late, and opening the app at 09:20
+     * rebuilds), that nudge would never come. Only what the last plan armed counts: an event
+     * added today, quiet mode turned off, or a folder just picked has nothing armed, so it shows
+     * nothing late. [dueToday] is the records' own say: a friend logged or archived since drops
+     * out of it. Check-in ids depend on how many fall together, so one friend's check-in also
+     * counts as armed when the old plan named them in a group nudge.
+     */
+    private fun lateNudges(old: List<Reminder>, dueToday: List<Reminder>, now: ZonedDateTime): List<Reminder> {
+        val nowMs = now.toInstant().toEpochMilli()
+        val midnightMs = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
+        val missed = old.filter { it.atMs in midnightMs..nowMs && !wasDelivered(context, it, now.zone) }
+        fun checkIn(r: Reminder) = r.kind == ReminderKind.CHECKIN || r.kind == ReminderKind.CHECKINS
+        return dueToday.filter { r ->
+            missed.any { o -> o.id == r.id ||
+                (checkIn(r) && checkIn(o) && r.friendIds.isNotEmpty() && o.friendIds.containsAll(r.friendIds)) }
+        }
     }
 
     /**
@@ -75,12 +109,17 @@ class ReminderScheduler(
         emptyList()
     }
 
-    @Synchronized private fun apply(plan: List<Reminder>) {
+    @Synchronized private fun apply(plan: List<Reminder>, dueToday: List<Reminder> = emptyList()) {
         try {
-            for (old in currentPlan()) cancel(old.id)
+            val now = clock()
+            val zone = now.zone
+            val old = currentPlan()
+            for (o in old) cancel(o.id)
+            // Armed for earlier today, never shown, still due: shown now, late rather than never.
+            for (r in lateNudges(old, dueToday, now)) showOnce(context, r, zone)
             // A rebuild within the 60 s of slack after 09:00 still plans today's occurrence; once
             // it has been shown, arming it again would fire it a second time at once.
-            for (r in plan) if (!wasDelivered(context, r)) arm(r)
+            for (r in plan) if (!wasDelivered(context, r, zone)) arm(r)
             armHeartbeat()
             prefs.edit().putString(KEY_PLAN, PlanJson.encodeToString(PlanSerializer, plan)).apply()
         } catch (e: Exception) {
@@ -99,12 +138,10 @@ class ReminderScheduler(
         val nowMs = now.toInstant().toEpochMilli()
         try {
             for (r in currentPlan()) {
-                if (wasDelivered(context, r)) continue
+                if (wasDelivered(context, r, now.zone)) continue
                 if (r.atMs > nowMs) arm(r)
-                else if (ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(r.atMs), now.zone).toLocalDate() == now.toLocalDate()) {
-                    ReminderNotifications.post(context, r)
-                    markDelivered(context, r)
-                }
+                else if (ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(r.atMs), now.zone).toLocalDate() == now.toLocalDate())
+                    showOnce(context, r, now.zone)
             }
             armHeartbeat()
         } catch (e: Exception) {
@@ -169,21 +206,43 @@ class ReminderScheduler(
         private const val KEY_DELIVERED = "delivered"
         private const val HEARTBEAT_HOUR = 3
         private const val HEARTBEAT_MINUTE = 30
-        private const val DELIVERED_KEPT_MS = 2 * 86_400_000L
+        private const val DELIVERED_KEPT_DAYS = 2L
 
-        private fun deliveredKey(r: Reminder) = "${r.id}@${r.atMs}"
+        /**
+         * By id and local day, not instant: after a flight, 09:00 here is another instant than the
+         * 09:00 at home the nudge was shown at, and the same birthday must not come twice.
+         */
+        private fun deliveredKey(r: Reminder, zone: ZoneId) =
+            "${r.id}@${java.time.Instant.ofEpochMilli(r.atMs).atZone(zone).toLocalDate()}"
 
-        /** Reminders already shown, by id and due time, so no rebuild or boot shows one twice. */
-        internal fun wasDelivered(context: Context, r: Reminder): Boolean =
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_DELIVERED, null)
-                ?.contains(deliveredKey(r)) == true
+        /**
+         * Reminders already shown, by id and day, so no rebuild or boot shows one twice. A key of
+         * the earlier form (id@millis), written before an update, still counts on its own day.
+         */
+        internal fun wasDelivered(context: Context, r: Reminder, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+            val keys = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(KEY_DELIVERED, null) ?: return false
+            return deliveredKey(r, zone) in keys || "${r.id}@${r.atMs}" in keys
+        }
 
-        @Synchronized internal fun markDelivered(context: Context, r: Reminder) {
+        /**
+         * Posts [r] unless it was shown already, and records it, as one step: the fired alarm and
+         * a rebuild's late nudge run on different threads and may reach the same reminder.
+         */
+        @Synchronized internal fun showOnce(context: Context, r: Reminder, zone: ZoneId = ZoneId.systemDefault()) {
+            if (wasDelivered(context, r, zone)) return
+            ReminderNotifications.post(context, r)
+            markDelivered(context, r, zone)
+        }
+
+        @Synchronized internal fun markDelivered(context: Context, r: Reminder, zone: ZoneId = ZoneId.systemDefault()) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val day = java.time.Instant.ofEpochMilli(r.atMs).atZone(zone).toLocalDate()
+            // A key of the earlier form (id@millis) or two days old goes.
             val kept = prefs.getStringSet(KEY_DELIVERED, emptySet()).orEmpty().filterTo(HashSet()) {
-                (it.substringAfter('@').toLongOrNull() ?: 0L) > r.atMs - DELIVERED_KEPT_MS
+                val d = runCatching { LocalDate.parse(it.substringAfter('@')) }.getOrNull()
+                d != null && !d.isBefore(day.minusDays(DELIVERED_KEPT_DAYS))
             }
-            kept += deliveredKey(r)
+            kept += deliveredKey(r, zone)
             prefs.edit().putStringSet(KEY_DELIVERED, kept).commit()
         }
 

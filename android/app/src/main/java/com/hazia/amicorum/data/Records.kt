@@ -77,9 +77,17 @@ class Records(
     private fun <T> encode(serializer: KSerializer<T>, value: T): JsonObject =
         DomainJson.encodeToJsonElement(serializer, value).jsonObject
 
-    /** [model]'s fields over [existing]'s: existing keys keep their places, unknown ones stay, new ones go last. */
-    private fun mergeOver(existing: JsonElement?, model: JsonObject): JsonObject =
-        if (existing is JsonObject) JsonObject(LinkedHashMap<String, JsonElement>(existing).apply { putAll(model) }) else model
+    /**
+     * [model]'s fields over [existing]'s: existing keys keep their places, unknown ones stay, new ones go last.
+     * For a record that models a cadence ([hasCadence]: friends and tags), a `cadenceDays` the model
+     * leaves out is no cadence (it is only left out when it reads as none), so the stored one goes
+     * too: kept, a "0" or "abc" from another writer would never be repaired.
+     */
+    private fun mergeOver(existing: JsonElement?, model: JsonObject, hasCadence: Boolean = false): JsonObject =
+        if (existing is JsonObject) JsonObject(LinkedHashMap<String, JsonElement>(existing).apply {
+            if (hasCadence && "cadenceDays" !in model) remove("cadenceDays")
+            putAll(model)
+        }) else model
 
     private fun truthy(e: JsonElement?) = e != null && e !is JsonNull && e.stamp() != 0.0
 
@@ -125,7 +133,7 @@ class Records(
 
     /** Returns the friend as saved, stamped. Bulk callers pass [skipSync] and sync once after their loop. */
     fun saveFriend(f: Friend, skipSync: Boolean = false): Friend {
-        saveFriendJson(mergeOver(store.read(Keys.friend(f.id)), encode(Friend.serializer(), f)), skipSync)
+        saveFriendJson(mergeOver(store.read(Keys.friend(f.id)), encode(Friend.serializer(), f), hasCadence = true), skipSync)
         return getFriend(f.id) ?: f
     }
 
@@ -155,7 +163,7 @@ class Records(
     fun getTag(id: String): Tag? = decode(Keys.tag(id), Tag.serializer())
 
     fun saveTag(t: Tag): Tag {
-        saveTagJson(mergeOver(store.read(Keys.tag(t.id)), encode(Tag.serializer(), t)))
+        saveTagJson(mergeOver(store.read(Keys.tag(t.id)), encode(Tag.serializer(), t), hasCadence = true))
         return getTag(t.id) ?: t
     }
 

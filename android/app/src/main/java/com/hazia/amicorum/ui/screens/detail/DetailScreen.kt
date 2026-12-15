@@ -220,6 +220,8 @@ fun DetailScreen(
 
             RemindersCard(
                 f, at,
+                // The scheduler plans nothing in quiet mode or for an archived friend.
+                nudgesOn = !records.getSettings().quietMode && !f.archived,
                 onCadence = { sheet = Sheet.CADENCE },
                 onTogglePause = { togglePause(records, f.id) },
                 onPauseUntil = { setPausedUntil(records, f.id, it, now()) },
@@ -475,6 +477,7 @@ private fun DatesCard(f: Friend, at: ZonedDateTime, onWished: () -> Unit, onRemo
 private fun RemindersCard(
     f: Friend,
     at: ZonedDateTime,
+    nudgesOn: Boolean,
     onCadence: () -> Unit,
     onTogglePause: () -> Unit,
     onPauseUntil: (String?) -> Unit,
@@ -483,8 +486,9 @@ private fun RemindersCard(
     val today = localDateISO(at)
     val snoozed = !f.snoozedUntil.isNullOrEmpty() && f.snoozedUntil > today
     val pausedTo = !f.paused && !f.pausedUntil.isNullOrEmpty() && f.pausedUntil > today
-    // The same computation the scheduler uses, so this is the day the nudge will come.
-    val next = nextCheckIn(f, at)
+    // The same computation the scheduler uses, so this is the day the nudge will come; none is
+    // promised when the scheduler would plan none.
+    val next = if (nudgesOn) nextCheckIn(f, at) else null
     DetailCard {
         CardRow(Modifier.testTag(DetailTags.CADENCE_ROW), onClick = onCadence) {
             Column(Modifier.weight(1f)) {

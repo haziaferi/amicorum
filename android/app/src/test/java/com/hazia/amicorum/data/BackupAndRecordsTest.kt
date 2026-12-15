@@ -48,6 +48,46 @@ class BackupAndRecordsTest {
         assertEquals("a backup is self-contained", "data:image/jpeg;base64,QUJD", f["avatar"]!!.jsonPrimitive.content)
     }
 
+    // A cadence under a day ("0.5" from another writer) is no cadence: read as the default, and
+    // the next save leaves it out rather than writing a 0 that the app's own backup refuses.
+    @Test fun aCadenceUnderADayIsReadAsNoneAndTheBackupStillImports() = runBlocking {
+        store.write(Keys.FRIEND_INDEX, parseJson("""["f1","f2"]"""))
+        store.write(Keys.friend("f1"), parseJson("""{"id":"f1","name":"Ann","cadenceDays":0.5}"""))
+        store.write(Keys.friend("f2"), parseJson("""{"id":"f2","name":"Bo","cadenceDays":"abc"}"""))
+        assertNull(records.getFriend("f1")!!.cadenceDays)
+        records.saveFriend(records.getFriend("f1")!!.copy(name = "Ann B"))
+        records.saveFriend(records.getFriend("f2")!!.copy(name = "Bo B"))
+        assertFalse("cadenceDays" in store.read(Keys.friend("f1"))!!.jsonObject)
+        assertFalse("cadenceDays" in store.read(Keys.friend("f2"))!!.jsonObject)
+        // A real cadence is written as it was.
+        records.saveFriend(records.getFriend("f1")!!.copy(cadenceDays = 14))
+        assertEquals("14", store.read(Keys.friend("f1"))!!.jsonObject["cadenceDays"]!!.jsonPrimitive.content)
+        store.flushWrites()
+        val text = fs.disk.getValue("backups/" + (backup.export() as ExportResult.Saved).fileName)
+        assertTrue(backup.parse(text) is ImportCheck.Ready)
+    }
+
+    // A record no one has saved since another writer gave it a bad cadence: the backup leaves the
+    // cadence out, so the app's own backup still imports, and the friend comes back without one.
+    @Test fun aBadCadenceNeverSavedHereIsLeftOutOfTheBackup() = runBlocking {
+        store.write(Keys.FRIEND_INDEX, parseJson("""["f1","f2"]"""))
+        store.write(Keys.friend("f1"), parseJson("""{"id":"f1","name":"Ann","cadenceDays":0}"""))
+        store.write(Keys.friend("f2"), parseJson("""{"id":"f2","name":"Bo","cadenceDays":"abc"}"""))
+        store.flushWrites()
+        val text = fs.disk.getValue("backups/" + (backup.export() as ExportResult.Saved).fileName)
+        val check = backup.parse(text) as ImportCheck.Ready
+        assertFalse("cadenceDays" in check.data.getValue(Keys.friend("f1")).jsonObject)
+        assertFalse("cadenceDays" in check.data.getValue(Keys.friend("f2")).jsonObject)
+    }
+
+    // Only friends and tags model a cadence; another record keeps one it does not model, as it
+    // keeps every field it does not know.
+    @Test fun savingAGroupKeepsACadenceItDoesNotModel() {
+        store.write(Keys.group("g1"), parseJson("""{"id":"g1","name":"Book club","cadenceDays":30}"""))
+        records.saveGroup(records.getGroup("g1")!!.copy(name = "Book club B"))
+        assertEquals("30", store.read(Keys.group("g1"))!!.jsonObject["cadenceDays"]!!.jsonPrimitive.content)
+    }
+
     @Test fun exportRefusesWithoutAFolder() = runBlocking {
         fs.picked = false
         assertEquals(ExportResult.NoFolder, backup.export())
@@ -130,5 +170,18 @@ class BackupAndRecordsTest {
         assertEquals("a", kept["name"]!!.jsonPrimitive.content)
         assertTrue("the other side's notes survive", kept.toString().contains("n9"))
         assertFalse("friends/f2.sync-conflict-20261012-101500-X.json" in fs.disk)
+    }
+
+    // A failed read could hide an edit made since the scan: nothing is written, the question stays.
+    @Test fun resolvingWhenTheRecordCannotBeReadChangesNothing() = runBlocking {
+        val conflicts = Conflicts(store, records)
+        fs.disk["friends/f1.json"] = friend("f1", "name" to "a", "updatedAt" to 100).toString()
+        fs.disk["friends/f1.sync-conflict-20261012-101500-X.json"] = friend("f1", "name" to "b", "updatedAt" to 100).toString()
+        val item = conflicts.check().pending.single()
+        fs.readFileFaults["friends/f1.json"] = FolderError.READ_FAILED
+        assertFalse(conflicts.resolve(item, keepConflicting = true))
+        fs.readFileFaults.clear()
+        assertEquals("a", parseJson(fs.disk.getValue("friends/f1.json")).jsonObject["name"]!!.jsonPrimitive.content)
+        assertTrue("friends/f1.sync-conflict-20261012-101500-X.json" in fs.disk)
     }
 }

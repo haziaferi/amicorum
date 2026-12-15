@@ -40,6 +40,34 @@ class VaultSession(
     val state: StateFlow<VaultState> = _state.asStateFlow()
 
     /**
+     * Changes on every [refresh] (cold start, a folder picked), even when the state it finds is
+     * the same as before, and differs from one run of the app to the next: home shows the vault
+     * steps again for each, and keeps a sheet set aside closed otherwise (SPEC D-R40).
+     */
+    private val run = java.util.UUID.randomUUID().toString().take(8)
+    private val _looked = MutableStateFlow("$run-0")
+    val looked: StateFlow<String> = _looked.asStateFlow()
+    @Volatile private var looks = 0
+
+    private var keptFor: Pair<VaultState, Int>? = null
+    private var kept: Any? = null
+
+    /**
+     * Where the vault steps stand, setup made in memory and not yet checked included (R38). Kept
+     * here, not in the screen: the app lock takes home off the screen, and a setup lost there
+     * would leave the owner a saved recovery key that opens nothing. The steps last for one
+     * [state] and one look at the folder; those of an earlier one go to [drop], and [create]
+     * makes new ones.
+     */
+    @Suppress("UNCHECKED_CAST")
+    @Synchronized fun <T : Any> keepSteps(state: VaultState, create: () -> T, drop: (T) -> Unit): T {
+        val key = state to looks
+        if (keptFor == key) return kept as T
+        (kept as T?)?.let(drop)
+        return create().also { kept = it; keptFor = key }
+    }
+
+    /**
      * True while the picked folder holds data this phone cannot open yet (locked, unavailable,
      * header missing or unknown, plain data). The store then sees an empty folder, so cold start
      * and pull-to-refresh do not rebuild the reminders from it, and the widgets say why they
@@ -64,6 +92,7 @@ class VaultSession(
         val s = look()
         if (s is VaultState.Unlocked) folder.openWith(s.key) else folder.close()
         show(s)
+        _looked.value = "$run-${++looks}"
         return s
     }
 

@@ -71,7 +71,7 @@ class EncryptingFolder(private val inner: FolderFs, private val key: DataKey) : 
         val stored = inner.readFile(path)
         return FileCipher.open(key, path, stored)
             ?: throw FolderException(
-                if (FileCipher.isSealed(stored)) FolderError.OTHER_KEY else FolderError.READ_FAILED,
+                if (FileCipher.isSealed(stored)) FolderError.OTHER_KEY else FolderError.NOT_SEALED,
                 "$path does not open with this vault's key",
             )
     }

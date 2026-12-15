@@ -48,6 +48,13 @@ class LibTest {
         assertEquals(2, daysSince(latestContact(f)!!.date))
     }
 
+    @Test fun anUnreadableFirstReachOutDoesNotHideTheRealOnes() {
+        val f = Friend(contacts = listOf(c("12/03/2024"), c(daysAgo(40)), c(""), c(daysAgo(12))))
+        assertEquals(12, daysSince(latestContact(f)!!.date))
+        // Nothing parses: the first stands, as before.
+        assertEquals("x", latestContact(Friend(contacts = listOf(c("x"), c("y"))))!!.date)
+    }
+
     @Test fun hashToIdIsStableAndInThePluginIdRange() {
         assertEquals(hashToId("checkin:abc"), hashToId("checkin:abc"))
         for (s in listOf("", "x", "checkin:" + "z".repeat(500))) {
